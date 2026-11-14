@@ -33,9 +33,19 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         val followsFilm = spec.pattern == "breathe" || spec.pattern == "flicker"
     }
 
-    private class Bound(val channels: List<Channel>, val glow: SceneMaterial?, val floor: SceneMaterial?) {
+    private class Bound(
+        val channels: List<Channel>,
+        val glow: SceneMaterial?,
+        val floor: SceneMaterial?,
+        val wallLeft: SceneMaterial?,
+        val wallRight: SceneMaterial?,
+        val ceiling: SceneMaterial?,
+    ) {
         var glowTexture: SceneTexture? = null
         var floorTexture: SceneTexture? = null
+        var wallLeftTexture: SceneTexture? = null
+        var wallRightTexture: SceneTexture? = null
+        var ceilingTexture: SceneTexture? = null
     }
 
     private val bound = HashMap<Entity, Bound>()
@@ -48,6 +58,10 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
     private val filmShown = EdgeColors.black()
     private var followAmount = 0f
     private var glowDrawnBlack = false
+
+    /** The screen's light over the last seconds, which the wave reads back with a delay. */
+    private val history = ColourHistory()
+    private var lastLitSeconds = -100f
 
     /** The colours along the film's edges (about four times a second), or null when no film plays. */
     fun setFilmColors(colors: EdgeColors?) {
@@ -81,16 +95,34 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
             }
             c.texture.clear(tint[0] * k, tint[1] * k, tint[2] * k, 1f)
         }
+        // What the screen is giving off now, to be seen further back in the room a moment later
+        val screenLight = filmShown.average.copyOf()
+        ScreenGlow.shapeColour(screenLight, spec)
+        history.add(timeSeconds, screenLight)
         updateGlow(room, timeSeconds, spec, picture)
     }
 
-    /** Redraw the wall glow a few times a second, and leave it black once the film is over. */
+    /** Redraw the wall glow and the wave a few times a second, and leave them black once the film is over. */
     private fun updateGlow(room: Bound, timeSeconds: Float, spec: ScreenGlow.Spec, picture: ScreenGlow.Picture) {
-        if (room.glow == null && room.floor == null) return
+        val wave = spec.wave
+        val hasWave = wave != null && (room.wallLeft != null || room.wallRight != null || room.ceiling != null)
+        if (room.glow == null && room.floor == null && !hasWave) return
         if (timeSeconds - lastGlowSeconds < GLOW_STEP_SECONDS && timeSeconds >= lastGlowSeconds) return
         val lit = filmTarget != null || filmShown.average.any { it > 0.004f }
-        if (!lit && glowDrawnBlack) return
+        if (lit) lastLitSeconds = timeSeconds
+        // The wave goes on a while after the film: the last light still has to reach the back
+        val waveBusy = hasWave && timeSeconds - lastLitSeconds < WAVE_TAIL_SECONDS
+        if (!lit && glowDrawnBlack && !waveBusy) return
         lastGlowSeconds = timeSeconds
+        if (wave != null && hasWave) {
+            val walls = LightWave.wallPixels(history, timeSeconds, wave)
+            room.wallLeft?.let { room.wallLeftTexture = paint(it, walls, wave.columns, wave.wallRows, room.wallLeftTexture) }
+            room.wallRight?.let { room.wallRightTexture = paint(it, walls, wave.columns, wave.wallRows, room.wallRightTexture) }
+            room.ceiling?.let {
+                room.ceilingTexture = paint(it, LightWave.ceilingPixels(history, timeSeconds, wave),
+                    wave.columns, wave.ceilingRows, room.ceilingTexture)
+            }
+        }
         val strength = if (lit) spec.strength else 0f
         room.glow?.let { material ->
             val pixels = ScreenGlow.pixels(filmShown, strength, spec, MIRROR_GLOW_X, picture)
@@ -126,8 +158,12 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
             room.channels.forEach { it.texture.destroy() }
             room.glowTexture?.destroy()
             room.floorTexture?.destroy()
+            room.wallLeftTexture?.destroy()
+            room.wallRightTexture?.destroy()
+            room.ceilingTexture?.destroy()
         }
         bound.clear()
+        history.clear()
         glowDrawnBlack = false
     }
 
@@ -147,8 +183,20 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         val channels = ArrayList<Channel>()
         var glow: SceneMaterial? = null
         var floor: SceneMaterial? = null
+        var wallLeft: SceneMaterial? = null
+        var wallRight: SceneMaterial? = null
+        var ceiling: SceneMaterial? = null
         materials.forEachIndexed { i, material ->
             val name = mesh.getMaterialName(i)
+            if (name == WALL_LEFT_MATERIAL || name == WALL_RIGHT_MATERIAL || name == CEILING_MATERIAL) {
+                makeAdditive(material)
+                when (name) {
+                    WALL_LEFT_MATERIAL -> wallLeft = material
+                    WALL_RIGHT_MATERIAL -> wallRight = material
+                    else -> ceiling = material
+                }
+                return@forEachIndexed
+            }
             if (name == GLOW_MATERIAL) {
                 makeAdditive(material)
                 glow = material
@@ -165,14 +213,20 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
             channels += Channel(texture, spec)
         }
         Log.i(TAG, "Animated lights bound: ${channels.size} (of ${materials.size} materials), " +
-            "glow ${glow != null}, floor ${floor != null}")
-        return Bound(channels, glow, floor).also { bound[entity] = it }
+            "glow ${glow != null}, floor ${floor != null}, wave panels " +
+            "${listOfNotNull(wallLeft, wallRight, ceiling).size}")
+        return Bound(channels, glow, floor, wallLeft, wallRight, ceiling).also { bound[entity] = it }
     }
 
     private companion object {
         const val TAG = "RoomLights"
         const val GLOW_MATERIAL = "Glow_Screen"
         const val FLOOR_MATERIAL = "Glow_Floor"
+        // The wave's panels (scripts/build_theater.py)
+        const val WALL_LEFT_MATERIAL = "Glow_WallL"
+        const val WALL_RIGHT_MATERIAL = "Glow_WallR"
+        const val CEILING_MATERIAL = "Glow_Ceiling"
+        const val WAVE_TAIL_SECONDS = 4f
         const val MIN_STEP_SECONDS = 1f / 30f
         const val GLOW_STEP_SECONDS = 0.05f
         const val EASE_PER_SECOND = 8f

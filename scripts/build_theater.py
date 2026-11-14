@@ -1197,6 +1197,56 @@ def build_floor_glow_panel():
                          [(FLOOR_GLOW_Y0, z, 0.0), (FLOOR_GLOW_Y1, z, 1.0)], "Glow_Floor")
 
 
+# The wave of colour that crosses the room (LightWave.kt: MULTIPLEX must agree). Two panels on the
+# side walls and one under the ceiling, each painted by the app with the screen's colour as it was
+# when the wave left the screen, so a new colour sweeps from the front to the back.
+WAVE_Y0, WAVE_Y1 = 2.0, DEPTH
+WAVE_WALL_X = HALF_W - 0.35       # in front of the pilasters and the sconces
+WAVE_CEIL_Z = CEIL - 0.03
+
+
+def _grid_panel(name, cols, rows, point, uv):
+    """A panel of cols x rows quads: point(u, v) is a vertex's place, uv(u, v) its picture coordinate."""
+    verts, uvs = [], []
+    for c in range(cols + 1):
+        for r in range(rows + 1):
+            verts.append(point(c / cols, r / rows))
+            uvs.append(uv(c / cols, r / rows))
+    faces = [(c * (rows + 1) + r, (c + 1) * (rows + 1) + r,
+              (c + 1) * (rows + 1) + r + 1, c * (rows + 1) + r + 1)
+             for c in range(cols) for r in range(rows)]
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(verts, [], faces)
+    layer = mesh.uv_layers.new(name="UVMap")
+    for loop in mesh.loops:
+        layer.data[loop.index].uv = uvs[loop.vertex_index]
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    tex = mat.node_tree.nodes.new("ShaderNodeTexImage")
+    tex.image = _white_image()
+    mat.node_tree.links.new(tex.outputs["Color"], mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
+    mesh.materials.append(mat)
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def build_wave_panels():
+    """Glow_WallL, Glow_WallR (u: front to back, v: bottom to top) and Glow_Ceiling (v: left to right)."""
+    panels = []
+    for name, s in (("Glow_WallL", -1), ("Glow_WallR", 1)):
+        def point(u, v, s=s):
+            y = WAVE_Y0 + (WAVE_Y1 - WAVE_Y0) * u
+            z_low = max(0.0, rake(y) - 0.3)
+            return (s * WAVE_WALL_X, y, z_low + (COVE_Z - z_low) * v)
+        panels.append(_grid_panel(name, 56, 1, point, lambda u, v: (u, v)))
+    panels.append(_grid_panel(
+        "Glow_Ceiling", 56, 1,
+        lambda u, v: (-HALF_W + 2 * HALF_W * v, WAVE_Y0 + (WAVE_Y1 - WAVE_Y0) * u, WAVE_CEIL_Z),
+        lambda u, v: (u, v)))
+    return panels
+
+
 # ── Bake + export ──────────────────────────────────────────────────
 
 def unwrap(obj):
@@ -1277,7 +1327,7 @@ def verify_glb(views, out_dir, res):
         out = next((n for n in nt.nodes if n.bl_idname == "ShaderNodeOutputMaterial"), None)
         if not tex or not out:
             continue
-        if mat.name in ("Glow_Screen", "Glow_Floor"):
+        if mat.name.startswith("Glow_"):
             for ob in bpy.data.objects:   # painted by the app, black until then
                 if ob.name.startswith("Glow_"):
                     ob.hide_render = True
@@ -1370,6 +1420,7 @@ def main():
         if MOVIE:
             lights.append(build_glow_panel())   # only shown while a film plays
             lights.append(build_floor_glow_panel())
+            lights.extend(build_wave_panels())
         export_glb(objs, paths, lights)
         if o["verify"]:
             verify_glb(o["verify"], o["out"], o["res"])

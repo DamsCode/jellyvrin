@@ -55,6 +55,8 @@ object ScreenGlow {
         val whiteRemoval: Float = 0f,
         /** Above 1, colours are pushed away from grey before the white is taken out. */
         val saturation: Float = 1f,
+        /** The colour wave that crosses the room, if the room has one (see LightWave). */
+        val wave: LightWave.Spec? = null,
         /** Smooths the picture-edge colours along each edge, this many segments: blotches become gradients. */
         val edgeBlur: Float = 0f,
     )
@@ -91,15 +93,15 @@ object ScreenGlow {
      */
     val MULTIPLEX = Spec(
         x0 = -8.9f, x1 = 8.9f, z0 = 0.1f, z1 = 9.2f,
-        reachM = 1.0f, holeInPicture = false, textureW = 128, textureH = 64,
+        reachM = 0.6f, holeInPicture = false, textureW = 128, textureH = 64,
         // halfW is the picture's half-width seen from the front: 21 * sin(7 / 21), the arc of the curved screen
         nominal = Picture(halfW = 6.877f, halfH = 2.93f, centreZ = 0.9f + 2.93f),
         floor = FloorPanel(x0 = -7.4f, x1 = 7.4f, y0 = 0.05f, y1 = 1.25f,
             textureW = 64, textureH = 16, reachM = 1.1f, strength = 0.9f),
         // A wide picture fills the screen and leaves only a ring of wall to light: a bright band
         // that ends cleanly reads better there than a long haze
-        strength = 1.3f, falloffPower = 2f, edgeFadeM = 1.2f, contrast = 1.5f,
-        whiteRemoval = 0.45f, saturation = 1.15f, edgeBlur = 1.2f,
+        strength = 1.1f, falloffPower = 2.5f, edgeFadeM = 1.2f, contrast = 1.5f,
+        whiteRemoval = 0.45f, saturation = 1.15f, edgeBlur = 0.8f, wave = LightWave.MULTIPLEX,
     )
 
     /**
@@ -131,17 +133,7 @@ object ScreenGlow {
                     continue
                 }
                 colourAt(smoothed, x, z, rgb, picture)
-                if (spec.saturation != 1f) {
-                    val luma = 0.2126f * rgb[0] + 0.7152f * rgb[1] + 0.0722f * rgb[2]
-                    for (c in 0..2) rgb[c] = (luma + (rgb[c] - luma) * spec.saturation).coerceIn(0f, 1f)
-                }
-                if (spec.whiteRemoval > 0f) {
-                    val white = minOf(rgb[0], rgb[1], rgb[2]) * spec.whiteRemoval
-                    for (c in 0..2) rgb[c] -= white
-                }
-                if (spec.contrast != 1f) {
-                    for (c in 0..2) rgb[c] = Math.pow(rgb[c].toDouble(), spec.contrast.toDouble()).toFloat()
-                }
+                shapeColour(rgb, spec)
                 val k = strength * falloff(hypot(dx, dz) / spec.reachM, spec.falloffPower) *
                     edgeWindow(x, z, spec)
                 out[row * w + col] = argb(rgb[0] * k, rgb[1] * k, rgb[2] * k)
@@ -213,6 +205,24 @@ object ScreenGlow {
         add(dx, side, down, FilmColorSampler.SIDE_SEGMENTS)
         // Below the picture: the console. The whole picture's colour, a little subdued
         if (dzDown > 0f) for (c in 0..2) out[c] += colors.average[c] * 0.6f * dzDown / total
+    }
+
+    /**
+     * A colour of the picture made into the colour of its light, in place: pushed away from
+     * grey, stripped of its white part, then given the contrast curve, as the spec asks.
+     */
+    fun shapeColour(rgb: FloatArray, spec: Spec) {
+        if (spec.saturation != 1f) {
+            val luma = 0.2126f * rgb[0] + 0.7152f * rgb[1] + 0.0722f * rgb[2]
+            for (c in 0..2) rgb[c] = (luma + (rgb[c] - luma) * spec.saturation).coerceIn(0f, 1f)
+        }
+        if (spec.whiteRemoval > 0f) {
+            val white = minOf(rgb[0], rgb[1], rgb[2]) * spec.whiteRemoval
+            for (c in 0..2) rgb[c] -= white
+        }
+        if (spec.contrast != 1f) {
+            for (c in 0..2) rgb[c] = Math.pow(rgb[c].toDouble(), spec.contrast.toDouble()).toFloat()
+        }
     }
 
     /** How much light is left at [t] reaches from the picture's edge. */

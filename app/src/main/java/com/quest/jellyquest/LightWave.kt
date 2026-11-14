@@ -1,0 +1,144 @@
+package com.quest.jellyquest
+
+import kotlin.math.exp
+
+/**
+ * The colours the screen has had over the last few seconds, to be read back with a delay:
+ * the light that left the screen [ago] seconds ago.
+ */
+class ColourHistory(private val spanSeconds: Float = 5f) {
+    private val times = ArrayList<Float>()
+    private val colours = ArrayList<FloatArray>()
+
+    /** The screen's colour [rgb] at [timeSeconds]. Times must not go backward. */
+    fun add(timeSeconds: Float, rgb: FloatArray) {
+        if (times.isNotEmpty() && timeSeconds < times.last()) clear()
+        times += timeSeconds
+        colours += rgb.copyOf(3)
+        var drop = 0
+        while (drop < times.size - 2 && times[drop + 1] < timeSeconds - spanSeconds) drop++
+        if (drop > 0) {
+            times.subList(0, drop).clear()
+            colours.subList(0, drop).clear()
+        }
+    }
+
+    fun clear() {
+        times.clear()
+        colours.clear()
+    }
+
+    /**
+     * The colour at [timeSeconds], blended between the two moments around it. Before the
+     * first moment, the first colour; with no history at all, black.
+     */
+    fun at(timeSeconds: Float, out: FloatArray) {
+        if (times.isEmpty()) {
+            out[0] = 0f; out[1] = 0f; out[2] = 0f
+            return
+        }
+        if (timeSeconds <= times.first()) {
+            colours.first().copyInto(out)
+            return
+        }
+        if (timeSeconds >= times.last()) {
+            colours.last().copyInto(out)
+            return
+        }
+        var i = times.size - 1
+        while (i > 0 && times[i - 1] > timeSeconds) i--
+        val t0 = times[i - 1]
+        val t1 = times[i]
+        val f = (timeSeconds - t0) / (t1 - t0)
+        for (c in 0..2) out[c] = colours[i - 1][c] + (colours[i][c] - colours[i - 1][c]) * f
+    }
+}
+
+/**
+ * A colour that crosses the room in a wave. The light the screen gives off reaches each
+ * part of the room a little later, in proportion to its distance from the screen: the
+ * wall and ceiling panels of the room model are painted with the screen's colour as it
+ * was when the wave left, so that a new colour sweeps from the front to the back.
+ */
+object LightWave {
+
+    /**
+     * One room's wave. [y0]..[y1] is the stretch of the room it crosses (metres from the
+     * screen wall), at [speedMps]. [reachM] is the distance over which the light fades to a
+     * third; [strength] scales it (the panels add light to what is already there).
+     */
+    data class Spec(
+        val y0: Float,
+        val y1: Float,
+        val speedMps: Float,
+        val reachM: Float,
+        val strength: Float,
+        /** The wave builds up over this many metres from the front, so it does not add to the glow beside the screen. */
+        val fadeInM: Float = 0f,
+        val columns: Int = 64,
+        val wallRows: Int = 8,
+        val ceilingRows: Int = 16,
+    )
+
+    /** scripts/build_theater.py: WAVE_Y0 and WAVE_Y1. */
+    val MULTIPLEX = Spec(
+        y0 = 2.0f, y1 = 30.0f, speedMps = 16f, reachM = 25f, strength = 0.9f, fadeInM = 10f,
+    )
+
+    /** The colour on the panel at [y] metres from the screen, at [now]. */
+    private fun lightAt(history: ColourHistory, now: Float, y: Float, spec: Spec, out: FloatArray) {
+        history.at(now - y / spec.speedMps, out)
+        var k = spec.strength * exp(-y / spec.reachM)
+        if (spec.fadeInM > 0f) {
+            val t = ((y - spec.y0) / spec.fadeInM).coerceIn(0f, 1f)
+            k *= t * t * (3f - 2f * t)
+        }
+        for (c in 0..2) out[c] *= k
+    }
+
+    /**
+     * A side wall's picture, [Spec.columns] x [Spec.wallRows] ARGB pixels, top row first.
+     * Columns run from the screen to the back of the room. The light is stronger toward
+     * the top of the wall, where the cove is, and softer toward the wainscot.
+     */
+    fun wallPixels(history: ColourHistory, now: Float, spec: Spec): IntArray {
+        val w = spec.columns
+        val h = spec.wallRows
+        val out = IntArray(w * h)
+        val rgb = FloatArray(3)
+        for (col in 0 until w) {
+            val y = spec.y0 + (col + 0.5f) / w * (spec.y1 - spec.y0)
+            lightAt(history, now, y, spec, rgb)
+            for (row in 0 until h) {
+                // row 0 is the top of the wall
+                val height = 1f - (row + 0.5f) / h
+                val k = 0.4f + 0.6f * height
+                out[row * w + col] = argb(rgb[0] * k, rgb[1] * k, rgb[2] * k)
+            }
+        }
+        return out
+    }
+
+    /**
+     * The ceiling's picture, [Spec.columns] x [Spec.ceilingRows]: columns run from the screen to
+     * the back, rows across the room. The colour is the same across.
+     */
+    fun ceilingPixels(history: ColourHistory, now: Float, spec: Spec): IntArray {
+        val w = spec.columns
+        val h = spec.ceilingRows
+        val out = IntArray(w * h)
+        val rgb = FloatArray(3)
+        for (col in 0 until w) {
+            val y = spec.y0 + (col + 0.5f) / w * (spec.y1 - spec.y0)
+            lightAt(history, now, y, spec, rgb)
+            val pixel = argb(rgb[0] * 0.8f, rgb[1] * 0.8f, rgb[2] * 0.8f)
+            for (row in 0 until h) out[row * w + col] = pixel
+        }
+        return out
+    }
+
+    private fun argb(r: Float, g: Float, b: Float): Int {
+        fun byte(v: Float) = (v.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
+        return (0xFF shl 24) or (byte(r) shl 16) or (byte(g) shl 8) or byte(b)
+    }
+}
