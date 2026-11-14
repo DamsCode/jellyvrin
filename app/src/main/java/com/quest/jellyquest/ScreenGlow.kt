@@ -55,6 +55,8 @@ object ScreenGlow {
         val whiteRemoval: Float = 0f,
         /** Above 1, colours are pushed away from grey before the white is taken out. */
         val saturation: Float = 1f,
+        /** Smooths the picture-edge colours along each edge, this many segments: blotches become gradients. */
+        val edgeBlur: Float = 0f,
     )
 
     /**
@@ -97,7 +99,7 @@ object ScreenGlow {
         // A wide picture fills the screen and leaves only a ring of wall to light: a bright band
         // that ends cleanly reads better there than a long haze
         strength = 1.3f, falloffPower = 2f, edgeFadeM = 1.2f, contrast = 1.5f,
-        whiteRemoval = 0.7f, saturation = 1.3f,
+        whiteRemoval = 0.7f, saturation = 1.3f, edgeBlur = 1.2f,
     )
 
     /**
@@ -115,6 +117,7 @@ object ScreenGlow {
         val w = spec.textureW
         val h = spec.textureH
         val out = IntArray(w * h)
+        val smoothed = if (spec.edgeBlur > 0f) colors.blurred(spec.edgeBlur) else colors
         val rgb = FloatArray(3)
         for (row in 0 until h) {
             val z = spec.z1 - (row + 0.5f) / h * (spec.z1 - spec.z0)
@@ -127,7 +130,7 @@ object ScreenGlow {
                     out[row * w + col] = argb(0f, 0f, 0f)
                     continue
                 }
-                colourAt(colors, x, z, rgb, picture)
+                colourAt(smoothed, x, z, rgb, picture)
                 if (spec.saturation != 1f) {
                     val luma = 0.2126f * rgb[0] + 0.7152f * rgb[1] + 0.0722f * rgb[2]
                     for (c in 0..2) rgb[c] = (luma + (rgb[c] - luma) * spec.saturation).coerceIn(0f, 1f)

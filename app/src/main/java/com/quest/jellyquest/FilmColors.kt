@@ -22,6 +22,18 @@ class EdgeColors(
 ) {
     fun copy() = EdgeColors(top.copyOf(), left.copyOf(), right.copyOf(), bottom.copyOf(), average.copyOf())
 
+    /**
+     * The same colours smoothed along each edge, a Gaussian [sigma] segments wide: a patch of
+     * colour in one segment spreads into its neighbours instead of standing out as a blotch.
+     */
+    fun blurred(sigma: Float) = EdgeColors(
+        FilmColorSampler.blurSegments(top, sigma),
+        FilmColorSampler.blurSegments(left, sigma),
+        FilmColorSampler.blurSegments(right, sigma),
+        FilmColorSampler.blurSegments(bottom, sigma),
+        average,
+    )
+
     companion object {
         fun black() = EdgeColors(
             FloatArray(FilmColorSampler.TOP_SEGMENTS * 3),
@@ -123,6 +135,28 @@ object FilmColorSampler {
         val whole = FloatArray(3)
         average(pixels, w, l, t, r, b, whole, 0)
         return EdgeColors(top, left, right, bottomEdge, whole)
+    }
+
+    /**
+     * [segments] (three floats each) smoothed by a Gaussian [sigma] segments wide. The colours at
+     * the two ends are held beyond them, so the ends are not darkened. Total light is kept.
+     */
+    fun blurSegments(segments: FloatArray, sigma: Float): FloatArray {
+        val count = segments.size / 3
+        if (sigma <= 0f || count < 2) return segments
+        val reach = (sigma * 3f).toInt().coerceAtLeast(1)
+        val out = FloatArray(segments.size)
+        for (i in 0 until count) {
+            var total = 0f
+            for (d in -reach..reach) {
+                val w = Math.exp(-(d * d) / (2.0 * sigma * sigma)).toFloat()
+                val j = (i + d).coerceIn(0, count - 1)
+                for (c in 0..2) out[i * 3 + c] += segments[j * 3 + c] * w
+                total += w
+            }
+            for (c in 0..2) out[i * 3 + c] /= total
+        }
+        return out
     }
 
     /** Move [current] a fraction [amount] of the way toward [target], in place. */

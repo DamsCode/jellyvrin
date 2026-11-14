@@ -227,6 +227,52 @@ class ScreenGlowTest {
     }
 
     @Test
+    fun `blurring spreads a patch of colour into its neighbours and keeps the light`() {
+        // one red segment among eight black ones
+        val segments = FloatArray(8 * 3).also { it[3 * 3] = 1f }
+        val blurred = FilmColorSampler.blurSegments(segments, 1.2f)
+        assertTrue(blurred[3 * 3] < 1f)
+        assertTrue(blurred[2 * 3] > 0.05f && blurred[4 * 3] > 0.05f)
+        // nothing is lost, up to the little that spills past the ends
+        assertEquals(1f, blurred.filterIndexed { i, _ -> i % 3 == 0 }.sum(), 0.05f)
+    }
+
+    @Test
+    fun `no blur leaves the colours as they are`() {
+        val segments = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f)
+        assertTrue(FilmColorSampler.blurSegments(segments, 0f) === segments)
+    }
+
+    @Test
+    fun `a uniform edge stays uniform when blurred`() {
+        val segments = FloatArray(8 * 3) { 0.4f }
+        FilmColorSampler.blurSegments(segments, 1.5f).forEach { assertEquals(0.4f, it, 0.001f) }
+    }
+
+    @Test
+    fun `the multiplex glow changes more gently along the wall than an unblurred one`() {
+        val m = ScreenGlow.MULTIPLEX
+        // alternating vivid and dark segments down the right side
+        val side = FloatArray(FilmColorSampler.SIDE_SEGMENTS * 3) { if ((it / 3) % 2 == 0 && it % 3 == 0) 1f else 0f }
+        val patchy = EdgeColors(
+            top = FloatArray(FilmColorSampler.TOP_SEGMENTS * 3),
+            left = side.copyOf(), right = side.copyOf(),
+            bottom = FloatArray(FilmColorSampler.TOP_SEGMENTS * 3),
+            average = floatArrayOf(0.5f, 0.1f, 0.1f),
+        )
+        fun roughness(spec: ScreenGlow.Spec): Int {
+            val pixels = ScreenGlow.pixels(patchy, 1f, spec)
+            val col = ((m.nominal.halfW + 0.35f - m.x0) / (m.x1 - m.x0) * m.textureW).toInt()
+            var total = 0
+            for (row in 1 until m.textureH) {
+                total += kotlin.math.abs(red(pixels[row * m.textureW + col]) - red(pixels[(row - 1) * m.textureW + col]))
+            }
+            return total
+        }
+        assertTrue(roughness(m) < roughness(m.copy(edgeBlur = 0f)))
+    }
+
+    @Test
     fun `the floor in front of the screen mirrors the bottom edge of the picture`() {
         val m = ScreenGlow.MULTIPLEX
         val floor = m.floor!!
