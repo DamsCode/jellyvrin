@@ -43,6 +43,12 @@ object ScreenGlow {
         val nominal: Picture,
         /** A glossy floor in front of the screen that mirrors the film's colours, if the room has one. */
         val floor: FloorPanel? = null,
+        /** A ceiling panel in front of the screen, if the room has one. */
+        val ceiling: CeilingPanel? = null,
+        /** A sheet of light in front of the fascia above the screen, if the room has one. */
+        val top: TopBand? = null,
+        /** Whether the wall glow fades out toward the top border of its panel (false when something continues it above). */
+        val fadeTop: Boolean = true,
         /** How strong the wall glow is: 1 is the picture's own colour right against it. */
         val strength: Float = 0.9f,
         /** 1: the light dies off exponentially (a long soft tail); 2: like a Gaussian (a crisper band that ends). */
@@ -79,6 +85,45 @@ object ScreenGlow {
         val strength: Float,
     )
 
+    /**
+     * The ceiling in front of the screen (the "Glow_CeilingFront" material): it picks up the light of the
+     * picture's top edge, which matters when the picture fills the wall and leaves no wall above it.
+     * [y0]..[y1] are distances from the curved wall, [z] its height. The light fades with that distance
+     * ([reachM]) and with how far below the ceiling the picture's top edge is ([liftReachM]).
+     */
+    data class CeilingPanel(
+        val x0: Float,
+        val x1: Float,
+        val y0: Float,
+        val y1: Float,
+        val z: Float,
+        val textureW: Int,
+        val textureH: Int,
+        val reachM: Float,
+        val liftReachM: Float,
+        val strength: Float,
+        /** The light eases out to nothing over this distance before the panel's far edge, so no line shows there. */
+        val farFadeM: Float = 0f,
+    )
+
+    /**
+     * A sheet of light in front of the cove fascia above the screen (the "Glow_Top" material). From the
+     * seats the fascia hides the wall glow behind it, which leaves a dark band right above a picture that
+     * reaches the top of the wall. The sheet runs from [z0] to [z1] (height) at [depthM] from the curved
+     * wall, picks up the colours of the picture's top edge, and is strongest right above the picture.
+     */
+    data class TopBand(
+        val x0: Float,
+        val x1: Float,
+        val z0: Float,
+        val z1: Float,
+        val textureW: Int,
+        val textureH: Int,
+        /** Metres above the picture's top edge over which the light fades to a third. */
+        val reachM: Float,
+        val strength: Float,
+    )
+
     /** scripts/build_capsule.py: GLOW_*; the screen of TheaterExperiences.kt "Night City Capsule". */
     val NIGHT_CITY = Spec(
         x0 = -3.4f, x1 = 3.4f, z0 = 0.15f, z1 = 3.0f,
@@ -92,15 +137,24 @@ object ScreenGlow {
      * the picture's plane, so it is lit up to the picture's edge.
      */
     val MULTIPLEX = Spec(
-        x0 = -8.9f, x1 = 8.9f, z0 = 0.1f, z1 = 9.2f,
-        reachM = 0.6f, holeInPicture = false, textureW = 128, textureH = 64,
+        x0 = -8.9f, x1 = 8.9f, z0 = 0.1f, z1 = 9.95f,
+        reachM = 1.3f, holeInPicture = false, textureW = 128, textureH = 64,
         // halfW is the picture's half-width seen from the front: 21 * sin(7 / 21), the arc of the curved screen
         nominal = Picture(halfW = 6.877f, halfH = 2.93f, centreZ = 1.15f + 2.93f),
         floor = FloorPanel(x0 = -7.4f, x1 = 7.4f, y0 = 0.05f, y1 = 1.25f,
             textureW = 64, textureH = 16, reachM = 1.1f, strength = 0.9f),
+        // The wall glow goes up to the ceiling and carries on there: a picture that fills the wall leaves
+        // no wall above it, only the ceiling to catch its light
+        ceiling = CeilingPanel(x0 = -8.9f, x1 = 8.9f, y0 = 0.05f, y1 = 9.0f, z = 9.97f,
+            textureW = 64, textureH = 24, reachM = 3.5f, liftReachM = 3.0f, strength = 1.5f, farFadeM = 5f),
+        // The cove fascia (9.25-9.45 m, standing 0.62 m out) hides the wall glow from the seats: a sheet
+        // of light in front of it keeps the band above the picture from going black
+        top = TopBand(x0 = -8.9f, x1 = 8.9f, z0 = 9.05f, z1 = 9.98f, textureW = 64, textureH = 8,
+            reachM = 0.9f, strength = 0.9f),
+        fadeTop = false,
         // A wide picture fills the screen and leaves only a ring of wall to light: a bright band
         // that ends cleanly reads better there than a long haze
-        strength = 1.1f, falloffPower = 2.5f, edgeFadeM = 1.2f, contrast = 1.5f,
+        strength = 1.15f, falloffPower = 1.5f, edgeFadeM = 1.2f, contrast = 1.5f,
         whiteRemoval = 0.45f, saturation = 1.15f, edgeBlur = 0.8f, wave = LightWave.MULTIPLEX,
     )
 
@@ -219,6 +273,86 @@ object ScreenGlow {
         return out
     }
 
+    /**
+     * The ceiling's glow as ARGB pixels, top row first (the row farthest from the screen). Each
+     * column takes the colour of the picture's top edge below it; beyond the picture's sides it fades.
+     */
+    fun ceilingPixels(
+        colors: EdgeColors,
+        strength: Float,
+        spec: Spec,
+        ceiling: CeilingPanel,
+        mirrorX: Boolean = false,
+        picture: Picture,
+    ): IntArray {
+        val w = ceiling.textureW
+        val h = ceiling.textureH
+        val out = IntArray(w * h)
+        val top = shapedColors(colors, spec).top
+        val rgb = FloatArray(3)
+        // The nearer the picture's top edge is to the ceiling, the more light reaches it
+        val lift = exp(-max(ceiling.z - (picture.centreZ + picture.halfH), 0f) / ceiling.liftReachM)
+        for (row in 0 until h) {
+            // Row 0 is the far end (y1); the last row is against the screen wall (y0)
+            val y = ceiling.y1 - (row + 0.5f) / h * (ceiling.y1 - ceiling.y0)
+            var depth = exp(-(y - ceiling.y0) / ceiling.reachM)
+            if (ceiling.farFadeM > 0f) {
+                val t = ((ceiling.y1 - y) / ceiling.farFadeM).coerceIn(0f, 1f)
+                depth *= t * t * (3f - 2f * t)
+            }
+            for (col in 0 until w) {
+                var x = ceiling.x0 + (col + 0.5f) / w * (ceiling.x1 - ceiling.x0)
+                if (mirrorX) x = -x
+                val across = ((x + picture.halfW) / (2 * picture.halfW)).coerceIn(0f, 1f)
+                segmentColour(top, FilmColorSampler.TOP_SEGMENTS, across, rgb)
+                val aside = max(abs(x) - picture.halfW, 0f)
+                val edge = ((ceiling.x1 - abs(x)) / 1.2f).coerceIn(0f, 1f)
+                val k = strength * ceiling.strength * depth * lift * exp(-aside / 0.8f) * edge * edge * (3f - 2f * edge)
+                out[row * w + col] = argb(rgb[0] * k, rgb[1] * k, rgb[2] * k)
+            }
+        }
+        return out
+    }
+
+    /**
+     * The sheet of light above the screen as ARGB pixels, top row first. Each column takes the colour of the
+     * picture's top edge below it; the light fades with the height above that edge and beyond the picture's
+     * sides, and eases out at the sheet's own borders.
+     */
+    fun topPixels(
+        colors: EdgeColors,
+        strength: Float,
+        spec: Spec,
+        band: TopBand,
+        mirrorX: Boolean = false,
+        picture: Picture,
+    ): IntArray {
+        val w = band.textureW
+        val h = band.textureH
+        val out = IntArray(w * h)
+        val top = shapedColors(colors, spec).top
+        val rgb = FloatArray(3)
+        val pictureTop = picture.centreZ + picture.halfH
+        for (row in 0 until h) {
+            val z = band.z1 - (row + 0.5f) / h * (band.z1 - band.z0)
+            val above = max(z - pictureTop, 0f)
+            val vertical = falloff(above / band.reachM, spec.falloffPower)
+            // Eases out at the very top, where the ceiling takes over
+            val ease = ((band.z1 - z) / 0.25f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+            for (col in 0 until w) {
+                var x = band.x0 + (col + 0.5f) / w * (band.x1 - band.x0)
+                if (mirrorX) x = -x
+                val across = ((x + picture.halfW) / (2 * picture.halfW)).coerceIn(0f, 1f)
+                segmentColour(top, FilmColorSampler.TOP_SEGMENTS, across, rgb)
+                val aside = max(abs(x) - picture.halfW, 0f)
+                val edge = ((band.x1 - abs(x)) / 1.2f).coerceIn(0f, 1f)
+                val k = strength * band.strength * vertical * ease * exp(-aside / 0.8f) * edge * edge * (3f - 2f * edge)
+                out[row * w + col] = argb(rgb[0] * k, rgb[1] * k, rgb[2] * k)
+            }
+        }
+        return out
+    }
+
     /** The colour of the picture nearest to the wall point ([x], [z]), into [out]. */
     internal fun colourAt(
         colors: EdgeColors,
@@ -276,7 +410,7 @@ object ScreenGlow {
     /** 1 well inside the panel, easing to 0 at its borders over the spec's edge fade. */
     internal fun edgeWindow(x: Float, z: Float, spec: Spec): Float {
         if (spec.edgeFadeM <= 0f) return 1f
-        val nearest = minOf(x - spec.x0, spec.x1 - x, z - spec.z0, spec.z1 - z)
+        val nearest = minOf(x - spec.x0, spec.x1 - x, z - spec.z0, if (spec.fadeTop) spec.z1 - z else Float.MAX_VALUE)
         val t = (nearest / spec.edgeFadeM).coerceIn(0f, 1f)
         return t * t * (3f - 2f * t)
     }

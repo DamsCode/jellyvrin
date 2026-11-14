@@ -1044,9 +1044,14 @@ ANIMATED = {
 # The wall panel the app paints with the film's glow (ScreenGlow.kt: MULTIPLEX must agree).
 # It lies just against the wall, behind the picture (and behind the black frame, which so
 # separates the picture from the light), and is drawn additively: black adds nothing.
-GLOW_X0, GLOW_X1, GLOW_Z0, GLOW_Z1, GLOW_Y = -8.9, 8.9, 0.1, 9.2, 0.09
+GLOW_X0, GLOW_X1, GLOW_Z0, GLOW_Z1, GLOW_Y = -8.9, 8.9, 0.1, 9.95, 0.09   # up to the ceiling
 # The floor panel in front of the screen, on the stage (ScreenGlow.MULTIPLEX.floor)
 FLOOR_GLOW_X0, FLOOR_GLOW_X1, FLOOR_GLOW_Y0, FLOOR_GLOW_Y1, FLOOR_GLOW_Z = -7.4, 7.4, 0.05, 1.25, 0.606
+# The ceiling in front of the screen, where the wall glow carries on (ScreenGlow.MULTIPLEX.ceiling)
+CEILING_GLOW_X0, CEILING_GLOW_X1, CEILING_GLOW_Y0, CEILING_GLOW_Y1, CEILING_GLOW_Z = -8.9, 8.9, 0.05, 9.0, CEIL - 0.03
+# A sheet of light in front of the cove fascia (0.62 m deep, brass lip at 0.635), which hides the wall
+# glow from the seats (ScreenGlow.MULTIPLEX.top)
+TOP_GLOW_X0, TOP_GLOW_X1, TOP_GLOW_Z0, TOP_GLOW_Z1, TOP_GLOW_Y = -8.9, 8.9, 9.05, CEIL - 0.02, 0.66
 
 
 def material_stem(mat):
@@ -1247,6 +1252,24 @@ def build_wave_panels():
     return panels
 
 
+def build_ceiling_glow_panel():
+    """The ceiling in front of the screen, painted by the app with the light of the picture's top edge.
+
+    Row 0 of its picture is the far edge (y1), the last row is against the screen wall (y0);
+    y0 and y1 are distances from the curved wall.
+    """
+    z = CEILING_GLOW_Z
+    return _curved_strip("Glow_CeilingFront", CEILING_GLOW_X0, CEILING_GLOW_X1,
+                         [(CEILING_GLOW_Y0, z, 0.0), (CEILING_GLOW_Y1, z, 1.0)], "Glow_CeilingFront")
+
+
+def build_top_glow_panel():
+    """A sheet in front of the cove fascia above the screen; row 0 of its picture is the top (z1)."""
+    return _curved_strip("Glow_Top", TOP_GLOW_X0, TOP_GLOW_X1,
+                         [(TOP_GLOW_Y, TOP_GLOW_Z0, 0.0), (TOP_GLOW_Y, TOP_GLOW_Z1, 1.0)], "Glow_Top")
+
+
+
 # ── Bake + export ──────────────────────────────────────────────────
 
 def unwrap(obj):
@@ -1420,6 +1443,8 @@ def main():
         if MOVIE:
             lights.append(build_glow_panel())   # only shown while a film plays
             lights.append(build_floor_glow_panel())
+            lights.append(build_ceiling_glow_panel())
+            lights.append(build_top_glow_panel())
             lights.extend(build_wave_panels())
         export_glb(objs, paths, lights)
         if o["verify"]:

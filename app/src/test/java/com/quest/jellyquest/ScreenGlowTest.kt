@@ -162,11 +162,8 @@ class ScreenGlowTest {
     fun `the multiplex glow dies out before the edges of its panel`() {
         val m = ScreenGlow.MULTIPLEX
         val pixels = ScreenGlow.pixels(test, 1f, m)
-        // the top row and the two side columns are all but black: no cut-off edge shows on the wall
-        for (col in 0 until m.textureW) {
-            val p = pixels[col]
-            assertTrue("top row at $col", red(p) + green(p) + blue(p) <= 3)
-        }
+        // the two side columns are all but black: no cut-off edge shows on the wall (the top is not faded:
+        // the glow carries on onto the ceiling there)
         for (row in 0 until m.textureH) {
             val left = pixels[row * m.textureW]
             val right = pixels[row * m.textureW + m.textureW - 1]
@@ -270,6 +267,70 @@ class ScreenGlowTest {
             return total
         }
         assertTrue(roughness(m) < roughness(m.copy(edgeBlur = 0f)))
+    }
+
+    @Test
+    fun `the ceiling takes the light of the picture's top edge and fades away from the screen`() {
+        val m = ScreenGlow.MULTIPLEX
+        val ceiling = m.ceiling!!
+        // a picture that fills the wall: its top edge is near the ceiling
+        val tall = ScreenGlow.Picture(m.nominal.halfW, 3.9f, 5.0f)
+        val pixels = ScreenGlow.ceilingPixels(test, 1f, m, ceiling, picture = tall)
+        fun at(x: Float, y: Float): Int {
+            val col = (((x - ceiling.x0) / (ceiling.x1 - ceiling.x0)) * ceiling.textureW).toInt().coerceIn(0, ceiling.textureW - 1)
+            val row = (((ceiling.y1 - y) / (ceiling.y1 - ceiling.y0)) * ceiling.textureH).toInt().coerceIn(0, ceiling.textureH - 1)
+            return pixels[row * ceiling.textureW + col]
+        }
+        val near = at(0f, 0.3f)
+        val far = at(0f, 5.5f)
+        assertTrue("green near ${green(near)}", green(near) > 80)
+        assertTrue(red(near) < 30 && blue(near) < 30)   // the test edge colours are green on top
+        assertTrue(green(far) < green(near) / 2)
+        // no line where the panel ends: the last row is dark, and no row jumps from the one before it
+        assertTrue("last row ${green(at(0f, ceiling.y1 - 0.05f))}", green(at(0f, ceiling.y1 - 0.05f)) < 4)
+        var previous = green(at(0f, ceiling.y0 + 0.05f))
+        var y = ceiling.y0 + 0.05f
+        while (y < ceiling.y1) {
+            val now = green(at(0f, y))
+            assertTrue("step at $y: $previous -> $now", previous - now < 45)
+            previous = now
+            y += (ceiling.y1 - ceiling.y0) / ceiling.textureH
+        }
+        // a picture that leaves the ceiling far above gives it much less
+        val low = ScreenGlow.ceilingPixels(test, 1f, m, ceiling, picture = ScreenGlow.Picture(m.nominal.halfW, 2.93f, 4.08f))
+        val lowNear = low[(ceiling.textureH - 1) * ceiling.textureW + ceiling.textureW / 2]
+        assertTrue(green(lowNear) < green(near))
+    }
+
+    @Test
+    fun `the sheet above the screen is lit right above a picture that fills the wall and fades higher up`() {
+        val m = ScreenGlow.MULTIPLEX
+        val band = m.top!!
+        // a 16:9 film enlarged: its top edge is at 9.03 m, just under the fascia
+        val tall = ScreenGlow.Picture(m.nominal.halfW, 3.9f, 5.13f)
+        val pixels = ScreenGlow.topPixels(test, 1f, m, band, picture = tall)
+        fun at(x: Float, z: Float): Int {
+            val col = (((x - band.x0) / (band.x1 - band.x0)) * band.textureW).toInt().coerceIn(0, band.textureW - 1)
+            val row = (((band.z1 - z) / (band.z1 - band.z0)) * band.textureH).toInt().coerceIn(0, band.textureH - 1)
+            return pixels[row * band.textureW + col]
+        }
+        val justAbove = at(0f, 9.15f)
+        val higher = at(0f, 9.7f)
+        assertTrue("green ${green(justAbove)}", green(justAbove) > 60)
+        assertTrue(red(justAbove) < 30 && blue(justAbove) < 30)   // the test edge colours are green on top
+        assertTrue(green(higher) < green(justAbove))
+        // beside the picture it dies away
+        assertTrue(green(at(8.5f, 9.15f)) < green(justAbove) / 2)
+    }
+
+    @Test
+    fun `the sheet above the screen stays dark when the picture is low and when there is no light`() {
+        val m = ScreenGlow.MULTIPLEX
+        val band = m.top!!
+        val low = ScreenGlow.topPixels(test, 1f, m, band, picture = ScreenGlow.Picture(m.nominal.halfW, 2.93f, 4.08f))
+        assertTrue(low.all { green(it) < 40 })   // a faint trace at most, where the wall glow has long faded
+        val tall = ScreenGlow.Picture(m.nominal.halfW, 3.9f, 5.13f)
+        assertTrue(ScreenGlow.topPixels(test, 0f, m, band, picture = tall).all { green(it) == 0 })
     }
 
     @Test
