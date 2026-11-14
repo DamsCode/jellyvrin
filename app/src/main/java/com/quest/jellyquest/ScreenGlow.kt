@@ -86,7 +86,8 @@ object ScreenGlow {
     val MULTIPLEX = Spec(
         x0 = -8.9f, x1 = 8.9f, z0 = 0.1f, z1 = 9.2f,
         reachM = 1.0f, holeInPicture = false, textureW = 128, textureH = 64,
-        nominal = Picture(halfW = 7.0f, halfH = 2.93f, centreZ = 0.9f + 2.93f),
+        // halfW is the picture's half-width seen from the front: 21 * sin(7 / 21), the arc of the curved screen
+        nominal = Picture(halfW = 6.877f, halfH = 2.93f, centreZ = 0.9f + 2.93f),
         floor = FloorPanel(x0 = -7.4f, x1 = 7.4f, y0 = 0.05f, y1 = 1.25f,
             textureW = 64, textureH = 16, reachM = 1.1f, strength = 0.9f),
         // A wide picture fills the screen and leaves only a ring of wall to light: a bright band

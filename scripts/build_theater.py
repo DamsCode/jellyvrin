@@ -67,6 +67,19 @@ COVE_Z = 9.25                     # underside of the perimeter cove fascia
 SCREEN_HALF_W = 7.0
 SCREEN_Z0, SCREEN_Z1 = 1.0, 6.86
 
+# The screen is a cylinder (app: screen width x SCREEN_CURVE_RADIUS_RATIO = 14 x 1.5 m), concave
+# toward the audience, whose middle is at the screen position. The whole screen wall follows it,
+# so that the picture's edges meet the wall instead of floating in front of a flat one.
+CURVE_R = 21.0
+CURVE_STEP = 0.25                 # metres of wall per facet
+FRAME = 0.15                      # the black frame around the picture
+
+
+def sag(x):
+    """How far the screen wall stands toward the audience at sideways position x."""
+    return CURVE_R - math.sqrt(CURVE_R * CURVE_R - x * x)
+
+
 # Atlas name -> pixel size
 ATLASES = {"Walls": 4096, "Floor": 4096, "Seats": 4096, "Ceiling": 2048}
 
@@ -135,6 +148,38 @@ class Geo:
         for key in faces:
             pts, n = defs[key]
             self.poly(pts, over.get(key, mat), n)
+
+    def curved_box(self, x0, x1, z0, z1, d0, d1, mat, faces="YzZ", over=None):
+        """A strip that follows the screen wall's curve, from depth d0 to d1 in front of it.
+
+        `faces`: Y front, z bottom, Z top, x / X the two ends (flat).
+        """
+        over = over or {}
+        n = max(1, round(abs(x1 - x0) / CURVE_STEP))
+        xs = [x0 + (x1 - x0) * i / n for i in range(n + 1)]
+        for xa, xb in zip(xs, xs[1:]):
+            sa, sb = sag(xa), sag(xb)
+            if "Y" in faces:
+                self.poly([(xa, sa + d1, z0), (xb, sb + d1, z0), (xb, sb + d1, z1), (xa, sa + d1, z1)],
+                          over.get("Y", mat), (0, 1, 0))
+            if "Z" in faces:
+                self.poly([(xa, sa + d0, z1), (xb, sb + d0, z1), (xb, sb + d1, z1), (xa, sa + d1, z1)],
+                          over.get("Z", mat), (0, 0, 1))
+            if "z" in faces:
+                self.poly([(xa, sa + d0, z0), (xb, sb + d0, z0), (xb, sb + d1, z0), (xa, sa + d1, z0)],
+                          over.get("z", mat), (0, 0, -1))
+        if "x" in faces:
+            s = sag(x0)
+            self.poly([(x0, s + d0, z0), (x0, s + d1, z0), (x0, s + d1, z1), (x0, s + d0, z1)],
+                      over.get("x", mat), (-1, 0, 0))
+        if "X" in faces:
+            s = sag(x1)
+            self.poly([(x1, s + d0, z0), (x1, s + d1, z0), (x1, s + d1, z1), (x1, s + d0, z1)],
+                      over.get("X", mat), (1, 0, 0))
+
+    def curved_wall(self, x0, x1, z0, z1, d, mat):
+        """A single surface on the screen wall's curve (depth d in front of it), facing the audience."""
+        self.curved_box(x0, x1, z0, z1, d, d, mat, faces="Y")
 
     def inst(self, proto, off, flip_x=False):
         """Append a prototype (verts, faces, mats, smooth) translated by `off`."""
@@ -394,9 +439,10 @@ def build_floor():
             _step_led(g, x0, x1, y0, h1, k)
 
     # Stage under the screen
-    g.box((-HALF_W, 0.0, 0.0), (HALF_W, 1.25, 0.6), "front_wall", faces="YZ",
-          over={"Z": "wood_floor"})
-    g.box((-HALF_W, 1.25, 0.56), (HALF_W, 1.29, 0.6), "brass", faces="YZz")
+    # (a crescent: 1.25 m deep all along the curved wall)
+    g.curved_box(-HALF_W, HALF_W, 0.0, 0.6, 0.0, 1.25, "front_wall", faces="YZ",
+                 over={"Z": "wood_floor"})
+    g.curved_box(-HALF_W, HALF_W, 0.56, 0.6, 1.25, 1.29, "brass", faces="YZz")
 
     # Low partition behind the last row, capped with a brass rail
     for x0, x1 in [(-6.70, 6.70)]:
@@ -456,7 +502,8 @@ def build_seats():
 
 # ── Walls group ────────────────────────────────────────────────────
 
-PILASTER_YS = [1.5 + 3.0 * i for i in range(10)]
+# The first one (1.5 m) would stand behind the curved screen wall, which reaches the side walls at 2 m
+PILASTER_YS = [1.5 + 3.0 * i for i in range(1, 10)]
 PIL_W, PIL_D = 0.5, 0.16
 DOOR_Y0, DOOR_Y1 = 2.45, 3.55
 
@@ -559,7 +606,9 @@ def _curtain(g, x0, x1, z0, z1, y_base, amp, period, mat, fringe=0.0):
 
 def build_walls():
     g = Geo("Theater_Walls")
-    breaks = sorted(set([0.0, TREAD0, TOP_Y, DEPTH] + [3.0 * i for i in range(11)]))
+    # The side walls start where the curved screen wall meets them
+    y_start = sag(HALF_W)
+    breaks = sorted(set([y_start, TREAD0, TOP_Y, DEPTH] + [3.0 * i for i in range(11) if 3.0 * i > y_start + 0.3]))
 
     for s in (-1, 1):
         xw = s * HALF_W
@@ -581,7 +630,7 @@ def build_walls():
                 _wall_slab(g, s, 0.075, a, b, ra + 1.15, ra + 1.19, rb + 1.15, rb + 1.19,
                            "brass", ends=True)
         # Wall above the cove
-        g.poly([(xw, 0, COVE_Z), (xw, DEPTH, COVE_Z), (xw, DEPTH, CEIL), (xw, 0, CEIL)],
+        g.poly([(xw, y_start, COVE_Z), (xw, DEPTH, COVE_Z), (xw, DEPTH, CEIL), (xw, y_start, CEIL)],
                "wall_upper", inward)
 
         for py in PILASTER_YS:
@@ -635,48 +684,49 @@ def build_walls():
 
         # Perimeter cove fascia along the side wall
         a, b = sorted((xw, s * (HALF_W - 0.42)))
-        g.box((a, 0.0, COVE_Z), (b, DEPTH, COVE_Z + 0.2), "pilaster",
+        g.box((a, y_start, COVE_Z), (b, DEPTH, COVE_Z + 0.2), "pilaster",
               faces=("x" if s > 0 else "X") + "zZ")
         a, b = sorted((s * (HALF_W - 0.42), s * (HALF_W - 0.435)))
-        g.box((a, 0.0, COVE_Z), (b, DEPTH, COVE_Z + 0.035), "brass",
+        g.box((a, y_start, COVE_Z), (b, DEPTH, COVE_Z + 0.035), "brass",
               faces=("x" if s > 0 else "X") + "zZ")
 
-    # ── Front (screen) wall ──
-    g.poly([(-HALF_W, 0, 0), (HALF_W, 0, 0), (HALF_W, 0, CEIL), (-HALF_W, 0, CEIL)],
-           "satin_wall", (0, 1, 0))
-    # Black masking surround + thin brass outline
-    b_in, b_out = 0.0, 0.32
-    sw, z0, z1 = SCREEN_HALF_W, SCREEN_Z0, SCREEN_Z1
-    g.poly([(-sw, 0.02, z0), (sw, 0.02, z0), (sw, 0.02, z1), (-sw, 0.02, z1)], "black", (0, 1, 0))
-    for mn, mx in [((-sw - b_out, 0.0, z0 - b_out), (-sw - b_in, 0.12, z1 + b_out)),
-                   ((sw + b_in, 0.0, z0 - b_out), (sw + b_out, 0.12, z1 + b_out)),
-                   ((-sw, 0.0, z0 - b_out), (sw, 0.12, z0)),
-                   ((-sw, 0.0, z1), (sw, 0.12, z1 + b_out))]:
-        g.box(mn, mx, "black", faces="xXYzZ")
+    # ── Front (screen) wall: curved like the screen ──
+    sw_x = CURVE_R * math.sin(SCREEN_HALF_W / CURVE_R)   # the picture's half-width, seen from the front
+    z0, z1 = SCREEN_Z0, SCREEN_Z1
+    g.curved_wall(-HALF_W, HALF_W, 0.0, COVE_Z, 0.0, "satin_wall")
+    # Black masking behind the picture + a thin black frame and brass outline around it
+    b_out = FRAME
+    g.curved_wall(-sw_x, sw_x, z0, z1, 0.02, "black")
+    g.curved_box(-sw_x - b_out, -sw_x, z0 - b_out, z1 + b_out, 0.0, 0.12, "black", faces="xXYzZ")
+    g.curved_box(sw_x, sw_x + b_out, z0 - b_out, z1 + b_out, 0.0, 0.12, "black", faces="xXYzZ")
+    g.curved_box(-sw_x, sw_x, z0 - b_out, z0, 0.0, 0.12, "black", faces="YzZ")
+    g.curved_box(-sw_x, sw_x, z1, z1 + b_out, 0.0, 0.12, "black", faces="YzZ")
     t = 0.035
-    for mn, mx in [((-sw - b_out - t, 0.0, z0 - b_out - t), (-sw - b_out, 0.14, z1 + b_out + t)),
-                   ((sw + b_out, 0.0, z0 - b_out - t), (sw + b_out + t, 0.14, z1 + b_out + t)),
-                   ((-sw - b_out, 0.0, z0 - b_out - t), (sw + b_out, 0.14, z0 - b_out)),
-                   ((-sw - b_out, 0.0, z1 + b_out), (sw + b_out, 0.14, z1 + b_out + t))]:
-        g.box(mn, mx, "brass", faces="xXYzZ")
+    g.curved_box(-sw_x - b_out - t, -sw_x - b_out, z0 - b_out - t, z1 + b_out + t, 0.0, 0.14, "brass",
+                 faces="xXYzZ")
+    g.curved_box(sw_x + b_out, sw_x + b_out + t, z0 - b_out - t, z1 + b_out + t, 0.0, 0.14, "brass",
+                 faces="xXYzZ")
+    g.curved_box(-sw_x - b_out, sw_x + b_out, z0 - b_out - t, z0 - b_out, 0.0, 0.14, "brass",
+                 faces="YzZ")
+    g.curved_box(-sw_x - b_out, sw_x + b_out, z1 + b_out, z1 + b_out + t, 0.0, 0.14, "brass",
+                 faces="YzZ")
     # Walnut slats on the satin wall, either side of the screen and above it. (No drapes: a
     # plain wall lets the app's wash of light read as light on a wall, not as a blur.)
     slat_w, slat_d, slat_pitch = 0.07, 0.04, 0.22
-    x_in = sw + b_out + t + 0.12            # first slat beyond the frame
+    x_in = sw_x + b_out + t + 0.12          # first slat beyond the frame
     top_z = z1 + b_out + t + 0.12
     # One row of slats across the whole width: full height beside the frame, only above it
-    # in front of the screen
+    # in front of the screen. Each one stands on the wall at its own place along the curve.
     n = int(2 * (HALF_W - 0.1) / slat_pitch)
     for i in range(n + 1):
         xc = -(HALF_W - 0.1) + slat_w / 2 + i * slat_pitch
         z_low = 0.6 if abs(xc) >= x_in else top_z
-        g.box((xc - slat_w / 2, 0.0, z_low), (xc + slat_w / 2, slat_d, COVE_Z - 0.02), "wood",
-              faces="xXYzZ")
-    # Front and back cove fascia
-    g.box((-HALF_W, 0.0, COVE_Z), (HALF_W, 0.62, COVE_Z + 0.2), "pilaster", faces="YzZ")
-    g.box((-HALF_W, 0.62, COVE_Z), (HALF_W, 0.635, COVE_Z + 0.035), "brass", faces="YzZ")
-    g.poly([(-HALF_W, 0, COVE_Z), (HALF_W, 0, COVE_Z), (HALF_W, 0, CEIL), (-HALF_W, 0, CEIL)],
-           "wall_upper", (0, 1, 0))
+        g.box((xc - slat_w / 2, sag(xc) - 0.02, z_low), (xc + slat_w / 2, sag(xc) + slat_d, COVE_Z - 0.02),
+              "wood", faces="xXYzZ")
+    # Front cove fascia above the wall
+    g.curved_box(-HALF_W, HALF_W, COVE_Z, COVE_Z + 0.2, 0.0, 0.62, "pilaster", faces="YzZ")
+    g.curved_box(-HALF_W, HALF_W, COVE_Z, COVE_Z + 0.035, 0.62, 0.635, "brass", faces="YzZ")
+    g.curved_wall(-HALF_W, HALF_W, COVE_Z, CEIL, 0.0, "wall_upper")
 
     # ── Back wall ──
     yb = DEPTH
@@ -943,10 +993,14 @@ def add_preview_screen(strength=1.6):
     em.inputs["Strength"].default_value = strength
     out = nt.nodes.new("ShaderNodeOutputMaterial")
     nt.links.new(em.outputs["Emission"], out.inputs["Surface"])
-    sw = SCREEN_HALF_W
+    # Curved like the app's screen: a cylinder of radius CURVE_R, 0.2 m in front of the wall
+    sw = CURVE_R * math.sin(SCREEN_HALF_W / CURVE_R)
+    n = 56
+    xs = [-sw + 2 * sw * i / n for i in range(n + 1)]
+    verts = [v for x in xs for v in ((x, 0.2 + sag(x), SCREEN_Z0), (x, 0.2 + sag(x), SCREEN_Z1))]
+    faces = [(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1) for i in range(n)]
     mesh = bpy.data.meshes.new("PreviewScreen")
-    mesh.from_pydata([(-sw, 0.2, SCREEN_Z0), (sw, 0.2, SCREEN_Z0), (sw, 0.2, SCREEN_Z1),
-                      (-sw, 0.2, SCREEN_Z1)], [], [(0, 1, 2, 3)])
+    mesh.from_pydata(verts, [], faces)
     mesh.materials.append(mat)
     obj = bpy.data.objects.new("PreviewScreen", mesh)
     bpy.context.scene.collection.objects.link(obj)
@@ -1091,46 +1145,56 @@ def make_light_meshes(taken):
     return meshes
 
 
-def build_glow_panel():
-    mesh = bpy.data.meshes.new("Glow_Screen")
-    mesh.from_pydata([(GLOW_X0, GLOW_Y, GLOW_Z0), (GLOW_X1, GLOW_Y, GLOW_Z0),
-                      (GLOW_X1, GLOW_Y, GLOW_Z1), (GLOW_X0, GLOW_Y, GLOW_Z1)], [], [(0, 1, 2, 3)])
+def _curved_strip(name, x0, x1, rows, mat_name):
+    """A panel that follows the screen wall's curve, with a picture mapped across it.
+
+    `rows` is a list of (y_offset_from_wall, z, v): two or more rows of vertices along the
+    panel, v being the picture's vertical coordinate (0..1, up) at that row. The picture's
+    horizontal coordinate is (x - x0) / (x1 - x0).
+    """
+    n = max(1, round((x1 - x0) / CURVE_STEP))
+    xs = [x0 + (x1 - x0) * i / n for i in range(n + 1)]
+    verts, uvs = [], []
+    for x in xs:
+        for off, z, v in rows:
+            verts.append((x, sag(x) + off, z))
+            uvs.append(((x - x0) / (x1 - x0), v))
+    faces = []
+    k = len(rows)
+    for i in range(n):
+        for r in range(k - 1):
+            a, b = i * k + r, (i + 1) * k + r
+            faces.append((a, b, b + 1, a + 1))
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(verts, [], faces)
     uv = mesh.uv_layers.new(name="UVMap")
     for loop in mesh.loops:
-        x, _y, z = mesh.vertices[loop.vertex_index].co
-        uv.data[loop.index].uv = ((x - GLOW_X0) / (GLOW_X1 - GLOW_X0), (z - GLOW_Z0) / (GLOW_Z1 - GLOW_Z0))
-    mat = bpy.data.materials.new("Glow_Screen")
+        uv.data[loop.index].uv = uvs[loop.vertex_index]
+    mat = bpy.data.materials.new(mat_name)
     mat.use_nodes = True
     tex = mat.node_tree.nodes.new("ShaderNodeTexImage")
     tex.image = _white_image()
     mat.node_tree.links.new(tex.outputs["Color"], mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
     mesh.materials.append(mat)
-    obj = bpy.data.objects.new("Glow_Screen", mesh)
+    obj = bpy.data.objects.new(name, mesh)
     bpy.context.scene.collection.objects.link(obj)
     return obj
+
+
+def build_glow_panel():
+    return _curved_strip("Glow_Screen", GLOW_X0, GLOW_X1,
+                         [(GLOW_Y, GLOW_Z0, 0.0), (GLOW_Y, GLOW_Z1, 1.0)], "Glow_Screen")
 
 
 def build_floor_glow_panel():
     """The stage floor in front of the screen, painted by the app with the film's reflection.
 
-    Row 0 of its picture is the far edge (y1), the last row the foot of the screen (y0).
+    Row 0 of its picture is the far edge (y1), the last row the foot of the screen (y0);
+    y0 and y1 are distances from the curved wall.
     """
-    mesh = bpy.data.meshes.new("Glow_Floor")
-    x0, x1, y0, y1, z = FLOOR_GLOW_X0, FLOOR_GLOW_X1, FLOOR_GLOW_Y0, FLOOR_GLOW_Y1, FLOOR_GLOW_Z
-    mesh.from_pydata([(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)], [], [(0, 1, 2, 3)])
-    uv = mesh.uv_layers.new(name="UVMap")
-    for loop in mesh.loops:
-        x, y, _z = mesh.vertices[loop.vertex_index].co
-        uv.data[loop.index].uv = ((x - x0) / (x1 - x0), (y - y0) / (y1 - y0))
-    mat = bpy.data.materials.new("Glow_Floor")
-    mat.use_nodes = True
-    tex = mat.node_tree.nodes.new("ShaderNodeTexImage")
-    tex.image = _white_image()
-    mat.node_tree.links.new(tex.outputs["Color"], mat.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
-    mesh.materials.append(mat)
-    obj = bpy.data.objects.new("Glow_Floor", mesh)
-    bpy.context.scene.collection.objects.link(obj)
-    return obj
+    z = FLOOR_GLOW_Z
+    return _curved_strip("Glow_Floor", FLOOR_GLOW_X0, FLOOR_GLOW_X1,
+                         [(FLOOR_GLOW_Y0, z, 0.0), (FLOOR_GLOW_Y1, z, 1.0)], "Glow_Floor")
 
 
 # ── Bake + export ──────────────────────────────────────────────────

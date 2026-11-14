@@ -861,7 +861,12 @@ class JellyQuestActivity : AppSystemActivity() {
     val a = anchor ?: return spec.nominal
     if (videoWidth <= 0 || videoHeight <= 0) return spec.nominal
     val (w, h) = pictureSize()
-    return ScreenGlow.Picture(w / 2f, h / 2f, filmPanelPose(a).t.y)
+    // A curved screen is a cylinder: its half-width, seen from the front, is the chord of the arc
+    val halfW = if (screenCurved.value) {
+      val r = screenCurveRadius()
+      r * Math.sin((w / 2f / r).toDouble()).toFloat()
+    } else w / 2f
+    return ScreenGlow.Picture(halfW, h / 2f, filmPanelPose(a).t.y)
   }
 
   /** Every frame: move each vehicle to where it is now along its lane. */
