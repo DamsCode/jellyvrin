@@ -99,7 +99,7 @@ object ScreenGlow {
         // A wide picture fills the screen and leaves only a ring of wall to light: a bright band
         // that ends cleanly reads better there than a long haze
         strength = 1.3f, falloffPower = 2f, edgeFadeM = 1.2f, contrast = 1.5f,
-        whiteRemoval = 0.7f, saturation = 1.3f, edgeBlur = 1.2f,
+        whiteRemoval = 0.45f, saturation = 1.15f, edgeBlur = 1.2f,
     )
 
     /**

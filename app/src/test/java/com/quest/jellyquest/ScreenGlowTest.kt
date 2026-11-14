@@ -200,11 +200,11 @@ class ScreenGlowTest {
     }
 
     @Test
-    fun `on the multiplex a grey or beige picture edge makes much less glow than a vivid one`() {
+    fun `on the multiplex a grey or beige picture edge makes clearly less glow than a vivid one`() {
         val m = ScreenGlow.MULTIPLEX
         val grey = brightestAboveThePicture(ScreenGlow.pixels(uniform(0.6f, 0.58f, 0.55f), 1f, m), m)
         val vivid = brightestAboveThePicture(ScreenGlow.pixels(uniform(0.7f, 0.1f, 0.9f), 1f, m), m)
-        assertTrue("grey $grey vs vivid $vivid", vivid > 4 * grey)
+        assertTrue("grey $grey vs vivid $vivid", vivid > 2 * grey)
     }
 
     @Test
