@@ -1,0 +1,235 @@
+package com.quest.jellyquest
+
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.hypot
+import kotlin.math.max
+
+/**
+ * The light the film throws on the wall around it, as the picture of a wall-sized panel
+ * that the room model carries (the "Glow_Screen" material, scripts/build_capsule.py and
+ * scripts/build_theater.py). The panel is drawn additively: black adds nothing, so only
+ * the glow shows.
+ *
+ * The picture is made here from the colours along the film's edges: bright against the
+ * screen, fading with the distance, in the colour of the nearest part of the picture.
+ */
+object ScreenGlow {
+
+    /**
+     * Where the film's picture actually is on the wall, in room metres. It is the
+     * screen only for a picture of the screen's own shape; a wider or narrower film
+     * leaves part of the screen empty, and the glow has to start from the picture's edge.
+     */
+    data class Picture(val halfW: Float, val halfH: Float, val centreZ: Float)
+
+    /**
+     * One room's glow panel. [x0]..[x1] and [z0]..[z1] are its extent on the wall, in room
+     * metres (x sideways from the centre line, z up); they must match the model's panel.
+     * [reachM] is the distance over which the glow fades to a third. With [holeInPicture]
+     * the panel is black where the picture is: for a panel that stands in front of the
+     * picture's plane (in front of the drapes) rather than behind it.
+     */
+    data class Spec(
+        val x0: Float,
+        val x1: Float,
+        val z0: Float,
+        val z1: Float,
+        val reachM: Float,
+        val holeInPicture: Boolean,
+        val textureW: Int,
+        val textureH: Int,
+        /** The picture when the film has the screen's own shape. */
+        val nominal: Picture,
+        /** A glossy floor in front of the screen that mirrors the film's colours, if the room has one. */
+        val floor: FloorPanel? = null,
+        /** How strong the wall glow is: 1 is the picture's own colour right against it. */
+        val strength: Float = 0.9f,
+        /** 1: the light dies off exponentially (a long soft tail); 2: like a Gaussian (a crisper band that ends). */
+        val falloffPower: Float = 1f,
+        /** The glow fades to nothing over this distance from the panel's own borders, so no edge shows. */
+        val edgeFadeM: Float = 0f,
+        /** Above 1, dim colours are dimmed more than bright ones: a dark picture gives a faint glow, not a haze. */
+        val contrast: Float = 1f,
+    )
+
+    /**
+     * The floor panel in front of the screen (the "Glow_Floor" material), room metres:
+     * [x0]..[x1] sideways, [y0]..[y1] from the wall toward the audience. The reflection is
+     * strongest at the foot of the screen and fades with the distance from it.
+     */
+    data class FloorPanel(
+        val x0: Float,
+        val x1: Float,
+        val y0: Float,
+        val y1: Float,
+        val textureW: Int,
+        val textureH: Int,
+        /** Metres from the wall over which the reflection fades to a third. */
+        val reachM: Float,
+        /** How strong the reflection is next to the picture's own light. */
+        val strength: Float,
+    )
+
+    /** scripts/build_capsule.py: GLOW_*; the screen of TheaterExperiences.kt "Night City Capsule". */
+    val NIGHT_CITY = Spec(
+        x0 = -3.4f, x1 = 3.4f, z0 = 0.15f, z1 = 3.0f,
+        reachM = 0.7f, holeInPicture = false, textureW = 64, textureH = 28,
+        nominal = Picture(halfW = 1.8f, halfH = 1.0125f, centreZ = 0.75f + 1.0125f),
+    )
+
+    /**
+     * scripts/build_theater.py: GLOW_* and FLOOR_GLOW_*; the screen of "Multiplex"
+     * (14 m x 5.86 m; the picture starts at 0.9 m, the frame at 1 m). The wall panel stands just in front of the wall, behind
+     * the picture's plane, so it is lit up to the picture's edge.
+     */
+    val MULTIPLEX = Spec(
+        x0 = -8.9f, x1 = 8.9f, z0 = 0.1f, z1 = 9.2f,
+        reachM = 1.0f, holeInPicture = false, textureW = 128, textureH = 64,
+        nominal = Picture(halfW = 7.0f, halfH = 2.93f, centreZ = 0.9f + 2.93f),
+        floor = FloorPanel(x0 = -7.4f, x1 = 7.4f, y0 = 0.05f, y1 = 1.25f,
+            textureW = 64, textureH = 16, reachM = 1.1f, strength = 0.9f),
+        // A wide picture fills the screen and leaves only a ring of wall to light: a bright band
+        // that ends cleanly reads better there than a long haze
+        strength = 1.15f, falloffPower = 2f, edgeFadeM = 1.2f, contrast = 1.5f,
+    )
+
+    /**
+     * The glow as ARGB pixels, top row first. [strength] scales it (1 = the colour of the
+     * picture right against the screen). [mirrorX] flips left and right, for a model whose
+     * x axis runs the other way.
+     */
+    fun pixels(
+        colors: EdgeColors,
+        strength: Float,
+        spec: Spec = NIGHT_CITY,
+        mirrorX: Boolean = false,
+        picture: Picture = spec.nominal,
+    ): IntArray {
+        val w = spec.textureW
+        val h = spec.textureH
+        val out = IntArray(w * h)
+        val rgb = FloatArray(3)
+        for (row in 0 until h) {
+            val z = spec.z1 - (row + 0.5f) / h * (spec.z1 - spec.z0)
+            for (col in 0 until w) {
+                var x = spec.x0 + (col + 0.5f) / w * (spec.x1 - spec.x0)
+                if (mirrorX) x = -x
+                val dx = max(abs(x) - picture.halfW, 0f)
+                val dz = max(abs(z - picture.centreZ) - picture.halfH, 0f)
+                if (spec.holeInPicture && dx == 0f && dz == 0f) {
+                    out[row * w + col] = argb(0f, 0f, 0f)
+                    continue
+                }
+                colourAt(colors, x, z, rgb, picture)
+                if (spec.contrast != 1f) {
+                    for (c in 0..2) rgb[c] = Math.pow(rgb[c].toDouble(), spec.contrast.toDouble()).toFloat()
+                }
+                val k = strength * falloff(hypot(dx, dz) / spec.reachM, spec.falloffPower) *
+                    edgeWindow(x, z, spec)
+                out[row * w + col] = argb(rgb[0] * k, rgb[1] * k, rgb[2] * k)
+            }
+        }
+        return out
+    }
+
+    /**
+     * The reflection of the film on the floor panel as ARGB pixels, top row first (the row
+     * farthest from the screen). Each column takes the colour of the picture's bottom edge
+     * above it; beyond the picture's sides the reflection fades out.
+     */
+    fun floorPixels(
+        colors: EdgeColors,
+        strength: Float,
+        floor: FloorPanel,
+        mirrorX: Boolean = false,
+        picture: Picture,
+    ): IntArray {
+        val w = floor.textureW
+        val h = floor.textureH
+        val out = IntArray(w * h)
+        val rgb = FloatArray(3)
+        for (row in 0 until h) {
+            // Row 0 is the far end (y1); the last row is against the screen (y0)
+            val y = floor.y1 - (row + 0.5f) / h * (floor.y1 - floor.y0)
+            val depth = exp(-(y - floor.y0) / floor.reachM)
+            for (col in 0 until w) {
+                var x = floor.x0 + (col + 0.5f) / w * (floor.x1 - floor.x0)
+                if (mirrorX) x = -x
+                val across = ((x + picture.halfW) / (2 * picture.halfW)).coerceIn(0f, 1f)
+                segmentColour(colors.bottom, FilmColorSampler.TOP_SEGMENTS, across, rgb)
+                val aside = max(abs(x) - picture.halfW, 0f)
+                val k = strength * floor.strength * depth * exp(-aside / 0.5f)
+                out[row * w + col] = argb(rgb[0] * k, rgb[1] * k, rgb[2] * k)
+            }
+        }
+        return out
+    }
+
+    /** The colour of the picture nearest to the wall point ([x], [z]), into [out]. */
+    internal fun colourAt(
+        colors: EdgeColors,
+        x: Float,
+        z: Float,
+        out: FloatArray,
+        picture: Picture,
+    ) {
+        val dx = max(abs(x) - picture.halfW, 0f)
+        val dzUp = max(z - picture.centreZ - picture.halfH, 0f)
+        val dzDown = max(picture.centreZ - picture.halfH - z, 0f)
+        val total = dx + dzUp + dzDown
+        if (total < 1e-4f) {
+            for (c in 0..2) out[c] = colors.average[c]
+            return
+        }
+        val across = ((x + picture.halfW) / (2 * picture.halfW)).coerceIn(0f, 1f)
+        val down = ((picture.centreZ + picture.halfH - z) / (2 * picture.halfH)).coerceIn(0f, 1f)
+        val side = if (x < 0f) colors.left else colors.right
+        val tmp = FloatArray(3)
+        for (c in 0..2) out[c] = 0f
+        fun add(weight: Float, source: FloatArray, t: Float, count: Int) {
+            if (weight <= 0f) return
+            segmentColour(source, count, t, tmp)
+            for (c in 0..2) out[c] += tmp[c] * weight / total
+        }
+        add(dzUp, colors.top, across, FilmColorSampler.TOP_SEGMENTS)
+        add(dx, side, down, FilmColorSampler.SIDE_SEGMENTS)
+        // Below the picture: the console. The whole picture's colour, a little subdued
+        if (dzDown > 0f) for (c in 0..2) out[c] += colors.average[c] * 0.6f * dzDown / total
+    }
+
+    /** How much light is left at [t] reaches from the picture's edge. */
+    internal fun falloff(t: Float, power: Float): Float =
+        if (power == 1f) exp(-t) else exp(-0.7f * Math.pow(t.toDouble(), power.toDouble()).toFloat())
+
+    /** 1 well inside the panel, easing to 0 at its borders over the spec's edge fade. */
+    internal fun edgeWindow(x: Float, z: Float, spec: Spec): Float {
+        if (spec.edgeFadeM <= 0f) return 1f
+        val nearest = minOf(x - spec.x0, spec.x1 - x, z - spec.z0, spec.z1 - z)
+        val t = (nearest / spec.edgeFadeM).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /** Colour at position [t] (0..1) along [count] segments, blended between neighbours' centres. */
+    internal fun segmentColour(source: FloatArray, count: Int, t: Float, out: FloatArray) {
+        val pos = (t * count - 0.5f).coerceIn(0f, (count - 1).toFloat())
+        val i = pos.toInt().coerceAtMost(count - 2)
+        val f = pos - i
+        for (c in 0..2) out[c] = source[i * 3 + c] * (1 - f) + source[(i + 1) * 3 + c] * f
+    }
+
+    private fun argb(r: Float, g: Float, b: Float): Int {
+        fun byte(v: Float) = (v.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
+        return (0xFF shl 24) or (byte(r) shl 16) or (byte(g) shl 8) or byte(b)
+    }
+
+    /** The colour of a light that follows the film: the picture's hue at the light's own level. */
+    fun followedColour(base: FloatArray, film: FloatArray, amount: Float, out: FloatArray) {
+        val peak = max(film[0], max(film[1], film[2]))
+        val level = max(base[0], max(base[1], base[2]))
+        for (c in 0..2) {
+            val hue = if (peak > 0.02f) film[c] / peak * level else base[c]
+            out[c] = base[c] + (hue - base[c]) * amount
+        }
+    }
+}

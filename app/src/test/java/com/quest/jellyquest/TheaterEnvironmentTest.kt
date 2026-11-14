@@ -10,6 +10,9 @@ import org.junit.Test
 
 class TheaterEnvironmentTest {
 
+    // Rooms that come with a baked 3D model; the others are built from boxes
+    private val MODELLED_ROOMS = setOf("Multiplex", "Night City Capsule")
+
     // --- Room geometry for each preset ---
 
     @Test
@@ -25,10 +28,10 @@ class TheaterEnvironmentTest {
 
     @Test
     fun `multiplex geometry has correct dimensions`() {
-        val experience = THEATER_EXPERIENCES[1] // Multiplex: 12m screen, seats 11.42-18.91m
+        val experience = THEATER_EXPERIENCES[1] // Multiplex: 14m screen, seats 12.49-18.91m
         val room = TheaterEnvironment.computeRoom(experience)
 
-        assertEquals(16.0f, room.widthFront, 0.01f) // 12 + 4
+        assertEquals(18.0f, room.widthFront, 0.01f) // 14 + 4
         assertEquals(23.91f, room.depth, 0.01f) // 18.91 + 5
         assertEquals(10.0f, room.ceilingHeight, 0.01f)
     }
@@ -180,16 +183,16 @@ class TheaterEnvironmentTest {
     }
 
     @Test
-    fun `non-multiplex presets have null environment asset`() {
-        THEATER_EXPERIENCES.filter { it.name != "Multiplex" }.forEach { exp ->
+    fun `rooms without a model have null environment asset`() {
+        THEATER_EXPERIENCES.filter { it.name !in MODELLED_ROOMS }.forEach { exp ->
             assertNull("${exp.name} should not have environmentAsset", exp.environmentAsset)
         }
     }
 
     @Test
-    fun `hasGlbEnvironment returns true only for multiplex`() {
+    fun `hasGlbEnvironment returns true only for modelled rooms`() {
         THEATER_EXPERIENCES.forEach { exp ->
-            val expected = exp.name == "Multiplex"
+            val expected = exp.name in MODELLED_ROOMS
             assertEquals("${exp.name}: hasGlbEnvironment", expected, exp.hasGlbEnvironment)
         }
     }

@@ -9,6 +9,16 @@ data class TheaterExperience(
     val ceilingHeightM: Float,
     val seats: List<SeatPosition>,
     val environmentAsset: String? = null,
+    /** The same room baked with the house lights down, shown while a film plays. */
+    val movieEnvironmentAsset: String? = null,
+    /** How far left of the viewer the model's centre line lies (see TheaterLayout.glbEnvironmentPose). */
+    val glbLateralOffsetM: Float = TheaterLayout.GLB_LATERAL_OFFSET,
+    /** Flying cars pass outside this room's window (see FlyingTraffic). */
+    val flyingTraffic: Boolean = false,
+    /** The room's model carries a wall panel that glows in the colours of the film (see ScreenGlow). */
+    val glow: ScreenGlow.Spec? = null,
+    /** Real seating rows of a modelled room; null for rooms without modelled seats. */
+    val rows: RowLayout? = null,
 ) {
     val hasGlbEnvironment: Boolean get() = environmentAsset != null
 }
@@ -36,16 +46,23 @@ val THEATER_EXPERIENCES = listOf(
     ),
     TheaterExperience(
         name = "Multiplex",
-        description = "Standard moviegoing — 12m screen",
-        screenWidthM = 12.0f,
-        screenHeightM = 5.0f,
+        description = "Standard moviegoing — 14m screen",
+        screenWidthM = 14.0f,
+        screenHeightM = 5.86f,
+        // The picture is 10 cm lower than the frame in the room model (scripts/build_theater.py:
+        // SCREEN_Z0 = 1 m), which covers the black band that would show under it
+        screenBottomM = 0.9f,
         ceilingHeightM = 10.0f,
         seats = listOf(
-            SeatPosition("Front", 11.42f, riserHeightM = 1.55f),
-            SeatPosition("Middle", 14.63f, riserHeightM = 2.03f),
-            SeatPosition("Back", 18.91f, riserHeightM = 2.66f),
+            SeatPosition("Front", 12.49f, riserHeightM = 1.5925f),
+            SeatPosition("Middle", 14.63f, riserHeightM = 2.0475f),
+            SeatPosition("Back", 18.91f, riserHeightM = 2.9575f),
         ),
         environmentAsset = "cinema_multiplex.glb",
+        movieEnvironmentAsset = "cinema_multiplex_movie.glb",
+        glow = ScreenGlow.MULTIPLEX,
+        // Matches scripts/build_theater.py: 19 rows, 1.07 m apart, 0.2275 m rise each
+        rows = RowLayout(firstRowDistanceM = 5.0f, pitchM = 1.07f, riseM = 0.2275f, count = 19),
     ),
     TheaterExperience(
         name = "Premium Large Format",
@@ -72,4 +89,87 @@ val THEATER_EXPERIENCES = listOf(
             SeatPosition("Back", 38.0f, riserHeightM = 3.94f),
         ),
     ),
+    TheaterExperience(
+        name = "Night City Capsule",
+        description = "Bedroom above a neon city — 3.6m screen",
+        // Matches scripts/build_capsule.py: a 16:9 picture on the wall facing the bed
+        screenWidthM = 3.6f,
+        screenHeightM = 2.025f,
+        screenBottomM = 0.75f,
+        ceilingHeightM = 3.1f,
+        seats = listOf(
+            SeatPosition("Rug", 3.2f),
+            SeatPosition("Bed", 4.9f),
+        ),
+        environmentAsset = "night_city_capsule.glb",
+        // The room is built around its own centre line: the bed faces the screen squarely
+        glbLateralOffsetM = 0f,
+        flyingTraffic = true,
+        glow = ScreenGlow.NIGHT_CITY,
+        movieEnvironmentAsset = "night_city_capsule_movie.glb",
+        rows = RowLayout(firstRowDistanceM = 3.2f, pitchM = 0.85f, riseM = 0f, count = 3),
+    ),
 )
+
+/** Evenly spaced seating rows on a stepped floor, nearest row first. */
+data class RowLayout(
+    val firstRowDistanceM: Float,
+    val pitchM: Float,
+    val riseM: Float,
+    val count: Int,
+)
+
+/**
+ * Every place the viewer can sit, nearest first. Modelled rooms return their real
+ * rows; other rooms return positions every 1.5 m between half the closest preset
+ * and the furthest one, with the floor height interpolated between presets.
+ */
+fun TheaterExperience.rowPositions(): List<SeatPosition> {
+    rows?.let { r ->
+        return (0 until r.count).map { k ->
+            SeatPosition("Row ${k + 1}", r.firstRowDistanceM + r.pitchM * k, r.riseM * k)
+        }
+    }
+    val presets = seats.sortedBy { it.distanceM }
+    val nearest = presets.first().distanceM * 0.5f
+    val furthest = presets.last().distanceM
+    val out = mutableListOf<SeatPosition>()
+    var d = nearest
+    while (d <= furthest + 0.01f) {
+        val hi = presets.firstOrNull { it.distanceM >= d } ?: presets.last()
+        val lo = presets.lastOrNull { it.distanceM <= d } ?: presets.first()
+        val riser = if (hi.distanceM == lo.distanceM) lo.riserHeightM
+        else lo.riserHeightM + (hi.riserHeightM - lo.riserHeightM) * (d - lo.distanceM) / (hi.distanceM - lo.distanceM)
+        out.add(SeatPosition("${"%.1f".format(d)} m", d, riser.coerceAtLeast(0f)))
+        d += 1.5f
+    }
+    return out
+}
+
+/**
+ * The position one step toward the screen ([towardScreen] > 0) or away from it,
+ * starting from the one nearest [currentDistanceM]. Null at either end.
+ */
+fun stepRow(positions: List<SeatPosition>, currentDistanceM: Float, towardScreen: Int): SeatPosition? {
+    if (positions.isEmpty()) return null
+    val current = positions.indices.minByOrNull { kotlin.math.abs(positions[it].distanceM - currentDistanceM) }!!
+    return positions.getOrNull(if (towardScreen > 0) current - 1 else current + 1)
+}
+
+/**
+ * The rooms offered in the settings panel: those with a modelled environment. The
+ * plain box rooms stay defined (the acoustics model is calibrated on them) but are
+ * no longer shown.
+ */
+val MENU_EXPERIENCES: List<TheaterExperience> = THEATER_EXPERIENCES.filter { it.hasGlbEnvironment }
+
+/**
+ * The place in [theater] closest to [distanceM] from the screen, among its seat
+ * presets and its rows. Falls back to the room's usual seat when nothing is known.
+ */
+fun seatAt(theater: TheaterExperience, distanceM: Float): SeatPosition {
+    val usual = theater.seats.getOrElse(1) { theater.seats.first() }
+    if (distanceM <= 0f) return usual
+    return (theater.seats + theater.rowPositions())
+        .minByOrNull { kotlin.math.abs(it.distanceM - distanceM) } ?: usual
+}

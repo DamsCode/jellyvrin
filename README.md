@@ -6,20 +6,21 @@ Built with the [Meta Spatial SDK](https://developers.meta.com/horizon/documentat
 
 ## Features
 
-- **Jellyfin Integration** -- Connect to your Jellyfin server via Quick Connect (no typing in VR). Browse your library and stream movies, TV shows, and videos directly in the headset.
+- **Jellyfin Integration** -- Connect to your Jellyfin server via Quick Connect (no typing in VR). The server's own Jellyfin web interface is shown on the cinema screen: point at it with a controller and pull the trigger to browse. Pressing Play hands the film to the native player.
 - **Theater Experiences** -- Choose from curated cinema presets: Screening Room, Multiplex, Premium Large Format, and IMAX. Each theater offers Front, Middle, and Back seat positions.
-- **Virtual Environment** -- Dark room theater with floor and skybox. Screens are positioned at stage height like a real cinema.
-- **Instant Library Access** -- Library data is pre-fetched and cached to disk. On subsequent launches, your content is available immediately with the browse panel auto-opened.
-- **CylinderLayer Rendering** -- Video plays on a curved CylinderLayer panel via ExoPlayer for native-quality playback without compositor overhead.
+- **Virtual Environment** -- The Multiplex is a fully modelled auditorium (stepped seating, velvet drapes, sconces, coved ceiling) with lighting baked into 4K textures. The other theaters are still plain dark rooms.
+- **Native Playback** -- Video plays through ExoPlayer on a compositor layer for full sharpness, with a bundled FFmpeg audio decoder for AC3, E-AC3, DTS and TrueHD tracks the headset cannot decode itself.
 
 ## Controls
 
 | Button | Action |
 |--------|--------|
-| **X** (left controller) | Toggle library browser |
-| **A** (right controller) | Toggle theater picker |
-| **B** (right controller) | Play / Pause |
-| **Trigger** | Select items in panels |
+| **X** (left controller) | Toggle settings panel (server, theater and seat, audio) |
+| **A** (right controller) | Play / Pause |
+| **B** (right controller) | During a film: show / hide the player controls. In the Jellyfin interface: go back one page |
+| **Left thumbstick** left / right | Seek 10 s backward / forward |
+| **Right thumbstick** up / down | Move one row closer to / further from the screen |
+| **Trigger** | Click in the Jellyfin interface and panels |
 
 ## Screen Presets
 
@@ -51,7 +52,7 @@ JellyQuestActivity          -- VR activity, panel lifecycle, anchor positioning
 ## Requirements
 
 - Meta Quest 2, 3, 3S, or Pro
-- Android Studio with Android SDK 34
+- Android SDK 35 (compile) and a JDK between 17 and 22 (Gradle 8.9 does not run on newer ones)
 - A Jellyfin server on your local network with [Quick Connect](https://jellyfin.org/docs/general/server/quick-connect/) enabled
 
 ## Building
@@ -68,11 +69,11 @@ cd JellyQuest
 ./gradlew installDebug
 ```
 
-**Note:** The Jellyfin server URL is currently hardcoded in `JellyfinClient.kt` (`DEFAULT_SERVER_URL`). Update this to your server's address before building.
+**Note:** The server is discovered on the local network at runtime. `DEFAULT_SERVER_URL` in `JellyfinClient.kt` is only the fallback when discovery finds nothing; set it for a server outside your LAN.
 
 ## Configuration
 
-### Jellyfin Server URL
+### Fallback server URL
 
 Edit `app/src/main/java/com/quest/jellyquest/streaming/JellyfinClient.kt`:
 
@@ -83,6 +84,16 @@ const val DEFAULT_SERVER_URL = "http://YOUR_SERVER_IP:8096"
 ### Theater Presets
 
 Theater experiences are defined in `TheaterExperiences.kt`. Each preset specifies a screen size, stage height, and available seat positions.
+
+### Multiplex environment
+
+The Multiplex model is generated, baked and exported by one Blender script (Blender 5.x):
+
+```bash
+blender --background --factory-startup --python scripts/build_theater.py -- --bake --verify screen,left
+```
+
+Add `--preview screen,left,back` for quick live renders while tuning geometry or `LIGHT_LEVELS`. The baked atlases land in `assets/theater_v2/` and the GLB in `app/src/main/assets/`.
 
 ## Tech Stack
 

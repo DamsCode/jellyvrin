@@ -1,0 +1,251 @@
+package com.quest.jellyquest
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ScreenGlowTest {
+
+    private val spec = ScreenGlow.NIGHT_CITY
+
+    private fun solid(w: Int, h: Int, argb: Int) = IntArray(w * h) { argb }
+
+    private val red = 0xFFFF0000.toInt()
+    private val black = 0xFF000000.toInt()
+
+    @Test
+    fun `black bars around the picture are skipped`() {
+        val w = 32
+        val h = 18
+        val pixels = IntArray(w * h) { black }
+        for (y in 3 until 15) for (x in 0 until w) pixels[y * w + x] = red
+        val (l, t, r, b) = FilmColorSampler.contentBounds(pixels, w, h)
+        assertEquals(0, l)
+        assertEquals(3, t)
+        assertEquals(w, r)
+        assertEquals(15, b)
+    }
+
+    @Test
+    fun `an all-black frame has no bars to find`() {
+        val (l, t, r, b) = FilmColorSampler.contentBounds(solid(32, 18, black), 32, 18)
+        assertEquals(listOf(0, 0, 32, 18), listOf(l, t, r, b))
+    }
+
+    @Test
+    fun `the edges of a red picture are red and its average too`() {
+        val colours = FilmColorSampler.sample(solid(32, 18, red), 32, 18)
+        assertEquals(1f, colours.top[0], 0.001f)
+        assertEquals(0f, colours.top[1], 0.001f)
+        assertEquals(1f, colours.left[0], 0.001f)
+        assertEquals(1f, colours.right[0], 0.001f)
+        assertEquals(1f, colours.average[0], 0.001f)
+    }
+
+    @Test
+    fun `left and right edges are read separately`() {
+        val w = 32
+        val h = 18
+        val green = 0xFF00FF00.toInt()
+        val pixels = IntArray(w * h) { if (it % w < w / 2) red else green }
+        val colours = FilmColorSampler.sample(pixels, w, h)
+        assertTrue(colours.left[0] > 0.9f && colours.left[1] < 0.1f)
+        assertTrue(colours.right[1] > 0.9f && colours.right[0] < 0.1f)
+        assertTrue(colours.top[0] > 0.9f)                                           // first top segment: left
+        assertTrue(colours.top[(FilmColorSampler.TOP_SEGMENTS - 1) * 3 + 1] > 0.9f) // last: right
+    }
+
+    @Test
+    fun `blending moves a fraction of the way`() {
+        val current = floatArrayOf(0f, 1f)
+        FilmColorSampler.blendInto(current, floatArrayOf(1f, 0f), 0.25f)
+        assertEquals(0.25f, current[0], 0.0001f)
+        assertEquals(0.75f, current[1], 0.0001f)
+    }
+
+    private fun pixelAt(pixels: IntArray, x: Float, z: Float, mirror: Boolean = false): Int {
+        val col = (((x - spec.x0) / (spec.x1 - spec.x0)) * spec.textureW).toInt()
+            .coerceIn(0, spec.textureW - 1)
+        val row = (((spec.z1 - z) / (spec.z1 - spec.z0)) * spec.textureH).toInt()
+            .coerceIn(0, spec.textureH - 1)
+        return pixels[row * spec.textureW + (if (mirror) spec.textureW - 1 - col else col)]
+    }
+
+    private fun red(p: Int) = (p shr 16) and 0xFF
+    private fun green(p: Int) = (p shr 8) and 0xFF
+    private fun blue(p: Int) = p and 0xFF
+
+    private val test = EdgeColors(
+        top = FloatArray(FilmColorSampler.TOP_SEGMENTS * 3) { if (it % 3 == 1) 1f else 0f },   // green
+        left = FloatArray(FilmColorSampler.SIDE_SEGMENTS * 3) { if (it % 3 == 0) 1f else 0f }, // red
+        right = FloatArray(FilmColorSampler.SIDE_SEGMENTS * 3) { if (it % 3 == 2) 1f else 0f }, // blue
+        average = floatArrayOf(0.5f, 0.5f, 0.5f),
+    )
+
+    @Test
+    fun `the wall above the picture glows in the colour of its top edge`() {
+        val pixels = ScreenGlow.pixels(test, 1f)
+        val p = pixelAt(pixels, 0f, spec.nominal.centreZ + spec.nominal.halfH + 0.15f)
+        assertTrue(green(p) > 150)
+        assertTrue(red(p) < 30 && blue(p) < 30)
+    }
+
+    @Test
+    fun `each side glows in its own colour`() {
+        val pixels = ScreenGlow.pixels(test, 1f)
+        // x < 0 is the picture's left in a model that is not mirrored
+        val left = pixelAt(pixels, -spec.nominal.halfW - 0.15f, spec.nominal.centreZ)
+        val right = pixelAt(pixels, spec.nominal.halfW + 0.15f, spec.nominal.centreZ)
+        assertTrue(red(left) > 150 && blue(left) < 30)
+        assertTrue(blue(right) > 150 && red(right) < 30)
+    }
+
+    @Test
+    fun `a film shorter than the screen glows from its own edge, not the screen's`() {
+        val centre = spec.nominal.centreZ
+        // a wide film: 0.5 m shorter than the screen on each side
+        val wide = ScreenGlow.Picture(spec.nominal.halfW, spec.nominal.halfH - 0.5f, centre)
+        val pixels = ScreenGlow.pixels(test, 1f, picture = wide)
+        // just above the film's real top edge, a place the screen itself would still cover
+        val p = pixelAt(pixels, 0f, centre + wide.halfH + 0.1f)
+        assertTrue("green ${green(p)}", green(p) > 150)
+        assertTrue(red(p) < 30 && blue(p) < 30)
+        // and it fades from there: higher up is dimmer than right against the film
+        val higher = pixelAt(pixels, 0f, centre + spec.nominal.halfH + 0.3f)
+        assertTrue(green(higher) < green(p))
+    }
+
+    @Test
+    fun `a narrow film glows from its own sides`() {
+        val centre = spec.nominal.centreZ
+        val narrow = ScreenGlow.Picture(spec.nominal.halfW - 0.8f, spec.nominal.halfH, centre)
+        val pixels = ScreenGlow.pixels(test, 1f, picture = narrow)
+        val left = pixelAt(pixels, -narrow.halfW - 0.1f, centre)
+        assertTrue(red(left) > 150 && blue(left) < 30)
+    }
+
+    @Test
+    fun `mirroring swaps the two sides`() {
+        val pixels = ScreenGlow.pixels(test, 1f, mirrorX = true)
+        val atNegativeX = pixelAt(pixels, -spec.nominal.halfW - 0.15f, spec.nominal.centreZ)
+        assertTrue(blue(atNegativeX) > 150 && red(atNegativeX) < 30)
+    }
+
+    @Test
+    fun `the glow fades with distance from the picture`() {
+        val pixels = ScreenGlow.pixels(test, 1f)
+        val near = green(pixelAt(pixels, 0f, spec.nominal.centreZ + spec.nominal.halfH + 0.1f))
+        val far = green(pixelAt(pixels, 0f, spec.z1 - 0.02f))
+        assertTrue(near > far)
+        assertTrue(far < near * 0.9f)
+    }
+
+    @Test
+    fun `the multiplex wall glows next to the picture and fades with the distance`() {
+        val m = ScreenGlow.MULTIPLEX
+        val pixels = ScreenGlow.pixels(test, 1f, m)
+        fun at(x: Float, z: Float): Int {
+            val col = (((x - m.x0) / (m.x1 - m.x0)) * m.textureW).toInt().coerceIn(0, m.textureW - 1)
+            val row = (((m.z1 - z) / (m.z1 - m.z0)) * m.textureH).toInt().coerceIn(0, m.textureH - 1)
+            return pixels[row * m.textureW + col]
+        }
+        val top = m.nominal.centreZ + m.nominal.halfH
+        val near = at(0f, top + 0.25f)
+        assertTrue("green ${green(near)}", green(near) > 120)
+        assertTrue(red(near) < 40 && blue(near) < 40)
+        // a metre and a half higher, the wall has lost a good part of it
+        val far = at(0f, top + 1.6f)
+        assertTrue("far green ${green(far)}", green(far) < green(near) * 0.7f)
+    }
+
+    @Test
+    fun `the multiplex glow dies out before the edges of its panel`() {
+        val m = ScreenGlow.MULTIPLEX
+        val pixels = ScreenGlow.pixels(test, 1f, m)
+        // the top row and the two side columns are all but black: no cut-off edge shows on the wall
+        for (col in 0 until m.textureW) {
+            val p = pixels[col]
+            assertTrue("top row at $col", red(p) + green(p) + blue(p) <= 3)
+        }
+        for (row in 0 until m.textureH) {
+            val left = pixels[row * m.textureW]
+            val right = pixels[row * m.textureW + m.textureW - 1]
+            assertTrue("left edge row $row", red(left) + green(left) + blue(left) <= 3)
+            assertTrue("right edge row $row", red(right) + green(right) + blue(right) <= 3)
+        }
+    }
+
+    @Test
+    fun `a crisp falloff keeps its strength near the picture and ends sooner than a soft one`() {
+        assertEquals(1f, ScreenGlow.falloff(0f, 1f), 0.0001f)
+        assertEquals(1f, ScreenGlow.falloff(0f, 2f), 0.0001f)
+        // close in, the crisp one is brighter; far out, it is darker
+        assertTrue(ScreenGlow.falloff(0.3f, 2f) > ScreenGlow.falloff(0.3f, 1f))
+        assertTrue(ScreenGlow.falloff(2.5f, 2f) < ScreenGlow.falloff(2.5f, 1f))
+    }
+
+    @Test
+    fun `the floor in front of the screen mirrors the bottom edge of the picture`() {
+        val m = ScreenGlow.MULTIPLEX
+        val floor = m.floor!!
+        val bottomRed = EdgeColors(
+            top = FloatArray(FilmColorSampler.TOP_SEGMENTS * 3),
+            left = FloatArray(FilmColorSampler.SIDE_SEGMENTS * 3),
+            right = FloatArray(FilmColorSampler.SIDE_SEGMENTS * 3),
+            bottom = FloatArray(FilmColorSampler.TOP_SEGMENTS * 3) { if (it % 3 == 0) 1f else 0f },
+        )
+        val pixels = ScreenGlow.floorPixels(bottomRed, 1f, floor, picture = m.nominal)
+        fun at(x: Float, y: Float): Int {
+            val col = (((x - floor.x0) / (floor.x1 - floor.x0)) * floor.textureW).toInt().coerceIn(0, floor.textureW - 1)
+            val row = (((floor.y1 - y) / (floor.y1 - floor.y0)) * floor.textureH).toInt().coerceIn(0, floor.textureH - 1)
+            return pixels[row * floor.textureW + col]
+        }
+        val atFoot = at(0f, floor.y0 + 0.05f)
+        val away = at(0f, floor.y1 - 0.05f)
+        assertTrue("red ${red(atFoot)}", red(atFoot) > 60)
+        assertTrue(green(atFoot) < 10 && blue(atFoot) < 10)
+        assertTrue(red(away) < red(atFoot))
+        // beyond the picture's side the reflection has faded out
+        assertTrue(red(at(floor.x1 - 0.05f, floor.y0 + 0.05f)) < red(atFoot))
+    }
+
+    @Test
+    fun `a panel behind the picture is lit all the way to its edge`() {
+        // Night City: the picture hides the panel's middle, so no hole is cut
+        assertTrue(!ScreenGlow.NIGHT_CITY.holeInPicture)
+        val pixels = ScreenGlow.pixels(test, 1f)
+        assertTrue(pixels.any { red(it) + green(it) + blue(it) > 0 })
+    }
+
+    @Test
+    fun `no strength, no glow`() {
+        val pixels = ScreenGlow.pixels(test, 0f)
+        assertTrue(pixels.all { red(it) == 0 && green(it) == 0 && blue(it) == 0 })
+    }
+
+    @Test
+    fun `a light that follows the film takes its hue at its own level`() {
+        val out = FloatArray(3)
+        // a cyan light (peak 1.0), film mostly red but dim: the light turns red at full level
+        ScreenGlow.followedColour(floatArrayOf(0f, 1f, 1f), floatArrayOf(0.2f, 0f, 0f), 1f, out)
+        assertEquals(1f, out[0], 0.001f)
+        assertEquals(0f, out[1], 0.001f)
+        assertEquals(0f, out[2], 0.001f)
+    }
+
+    @Test
+    fun `a light follows only as far as asked`() {
+        val out = FloatArray(3)
+        ScreenGlow.followedColour(floatArrayOf(0f, 1f, 1f), floatArrayOf(1f, 0f, 0f), 0.5f, out)
+        assertEquals(0.5f, out[0], 0.001f)
+        assertEquals(0.5f, out[1], 0.001f)
+    }
+
+    @Test
+    fun `a black film leaves the light as it is`() {
+        val out = FloatArray(3)
+        ScreenGlow.followedColour(floatArrayOf(0f, 1f, 1f), floatArrayOf(0f, 0f, 0f), 1f, out)
+        assertEquals(0f, out[0], 0.001f)
+        assertEquals(1f, out[1], 0.001f)
+    }
+}

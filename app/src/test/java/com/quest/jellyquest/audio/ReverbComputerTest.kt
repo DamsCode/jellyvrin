@@ -9,7 +9,10 @@ import org.junit.Test
 
 class ReverbComputerTest {
 
-    private val rooms = THEATER_EXPERIENCES.map { TheaterEnvironment.computeRoom(it) }
+    // The cinemas, smallest to largest. A bedroom-sized room is below the reverb
+    // model's smallest reference hall and simply gets that hall's settings.
+    private val rooms = THEATER_EXPERIENCES.filter { it.screenWidthM >= 7f }.sortedBy { it.screenWidthM }
+        .map { TheaterEnvironment.computeRoom(it) }
     private val screeningRoom = rooms[0]
     private val multiplex = rooms[1]
     private val plf = rooms[2]

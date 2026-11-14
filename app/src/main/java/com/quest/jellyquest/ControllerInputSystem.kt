@@ -11,19 +11,21 @@ import com.meta.spatial.toolkit.Controller
  * Maps controller buttons to app actions.
  *
  * Left controller:
- *   X — toggle browse panel
+ *   X — toggle settings panel
  *   Thumbstick left/right — seek backward/forward 10s
  *
  * Right controller:
  *   A — play/pause
- *   B — stop + return to browse
+ *   B — show / hide the player controls (Stop is a button on them)
  */
 class ControllerInputSystem(
     private val onBrowseToggle: () -> Unit = {},
     private val onPlayPauseToggle: () -> Unit = {},
-    private val onStop: () -> Unit = {},
+    private val onControlsToggle: () -> Unit = {},
     private val onSeekForward: () -> Unit = {},
     private val onSeekBackward: () -> Unit = {},
+    private val onMoveCloser: () -> Unit = {},
+    private val onMoveBack: () -> Unit = {},
 ) : SystemBase() {
 
   companion object {
@@ -38,6 +40,7 @@ class ControllerInputSystem(
 
   // Seek cooldown: thumbstick is continuous, so we throttle seek events
   private var lastSeekTime = 0L
+  private var lastMoveTime = 0L
 
   override fun execute() {
     val localPlayerAvatar =
@@ -61,13 +64,25 @@ class ControllerInputSystem(
       aButtonHandled = false
     }
 
-    // B button (right controller) → stop + return to browse
+    // Right thumbstick up / down → one row closer / further (throttled)
+    val moveNow = System.currentTimeMillis()
+    if (moveNow - lastMoveTime >= SEEK_COOLDOWN_MS) {
+      if ((rightController.buttonState and ButtonBits.ButtonThumbRU) != 0) {
+        onMoveCloser()
+        lastMoveTime = moveNow
+      } else if ((rightController.buttonState and ButtonBits.ButtonThumbRD) != 0) {
+        onMoveBack()
+        lastMoveTime = moveNow
+      }
+    }
+
+    // B button (right controller) → show / hide the player controls
     val bDown = (rightController.buttonState and ButtonBits.ButtonB) != 0
     val bChanged = (rightController.changedButtons and ButtonBits.ButtonB) != 0
     if (bDown && bChanged && !bButtonHandled) {
       bButtonHandled = true
-      Log.d(TAG, "B button pressed → stop")
-      onStop()
+      Log.d(TAG, "B button pressed → player controls")
+      onControlsToggle()
     } else if (!bDown && bChanged) {
       bButtonHandled = false
     }

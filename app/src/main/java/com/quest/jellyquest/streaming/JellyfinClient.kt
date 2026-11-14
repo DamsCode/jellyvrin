@@ -17,6 +17,7 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.api.client.extensions.playStateApi
 import org.jellyfin.sdk.api.client.extensions.quickConnectApi
+import org.jellyfin.sdk.api.client.extensions.systemApi
 import org.jellyfin.sdk.api.client.extensions.userApi
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.api.client.extensions.userViewsApi
@@ -26,6 +27,7 @@ import org.jellyfin.sdk.model.api.AuthenticateUserByName
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ItemSortBy
+import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.PlaybackOrder
 import org.jellyfin.sdk.model.api.PlaybackProgressInfo
@@ -86,7 +88,7 @@ class JellyfinClient(private val context: Context) {
         private const val KEY_USER_ID = "user_id"
 
         // Fallback only — used when local network discovery finds no server.
-        const val DEFAULT_SERVER_URL = "http://192.168.1.9:8096"
+        const val DEFAULT_SERVER_URL = "https://media.example.com"
 
         // Local server discovery (SDK UDP broadcast, port 7359) timeout.
         private const val DISCOVERY_TIMEOUT_MS = 3_000
@@ -101,10 +103,10 @@ class JellyfinClient(private val context: Context) {
         this.context = this@JellyfinClient.context
     }
 
-    private var api: ApiClient? = null
-    private var userId: UUID? = null
+    @Volatile private var api: ApiClient? = null
+    @Volatile private var userId: UUID? = null
     private var baseUrl: String? = null
-    private var accessToken: String? = null
+    @Volatile private var accessToken: String? = null
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -348,6 +350,10 @@ class JellyfinClient(private val context: Context) {
         return "${baseUrl}/Videos/$itemId/stream?static=true&api_key=$accessToken"
     }
 
+    /** Where to find the artwork of an item (see [artworkUrls]); empty when not signed in. */
+    fun getArtworkUrls(itemId: UUID): List<String> =
+        baseUrl?.let { artworkUrls(it, itemId, accessToken) } ?: emptyList()
+
     /** Construct a poster image URL for an item. */
     fun getImageUrl(itemId: UUID): String? {
         val url = baseUrl ?: return null
@@ -368,6 +374,139 @@ class JellyfinClient(private val context: Context) {
             Log.e(TAG, "Failed to fetch fresh item $itemId", e)
             null
         }
+    }
+
+    // --- Web client session + playback hand-off ---
+
+    /**
+     * Everything the Jellyfin web client needs to start already signed in with
+     * the app's session. Null when not authenticated or the server is unreachable.
+     */
+    suspend fun webSession(): WebSession? {
+        val client = api ?: return null
+        val url = baseUrl ?: return null
+        val token = accessToken ?: return null
+        val uid = userId ?: return null
+        return try {
+            withContext(Dispatchers.IO) {
+                val info = client.systemApi.getPublicSystemInfo().content
+                val serverId = info.id ?: return@withContext null
+                WebSession(
+                    baseUrl = url.trimEnd('/'),
+                    accessToken = token,
+                    userId = uid.toString().replace("-", ""),
+                    serverId = serverId,
+                    serverName = info.serverName ?: "Jellyfin",
+                    deviceId = client.deviceInfo.id,
+                )
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to build web session", e)
+            null
+        }
+    }
+
+    /**
+     * Switch the app to the account the web client is using, when it differs
+     * (the web client has its own login screen). No-op when already in sync.
+     */
+    @Synchronized
+    fun adoptSession(token: String, userIdRaw: String?) {
+        val url = baseUrl ?: return
+        val newUserId = userIdRaw?.let { parseUuid(it) } ?: userId ?: return
+        if (token == accessToken && newUserId == userId) return
+        api = jellyfin.createApi(baseUrl = url, accessToken = token)
+        accessToken = token
+        userId = newUserId
+        prefs.edit()
+            .putString(KEY_BASE_URL, url)
+            .putString(KEY_ACCESS_TOKEN, token)
+            .putString(KEY_USER_ID, newUserId.toString())
+            .apply()
+        Log.i(TAG, "Adopted the web client's session (user $newUserId)")
+    }
+
+    /**
+     * Look up what a play request refers to: the item, whether it is a video the
+     * native player should take, and which audio track to select. [requestedAudioIndex]
+     * is Jellyfin's stream index; when null the server's per-user default is used.
+     */
+    suspend fun resolvePlayback(
+        itemId: UUID,
+        requestedAudioIndex: Int?,
+        requestedSubtitleIndex: Int? = null,
+    ): PlaybackTarget? {
+        val client = api ?: return null
+        return try {
+            withContext(Dispatchers.IO) {
+                val dto = client.userLibraryApi.getItem(itemId, userId).content
+                val source = dto.mediaSources?.firstOrNull()
+                val streams = source?.mediaStreams ?: dto.mediaStreams ?: emptyList()
+                val audio = streams
+                    .filter { it.type == MediaStreamType.AUDIO && !it.isExternal }
+                    .sortedBy { it.index }
+                val wanted = requestedAudioIndex ?: source?.defaultAudioStreamIndex
+                val ordinal = audio.indexOfFirst { it.index == wanted }.takeIf { it >= 0 }
+                // Subtitles the player will see, in its order: those inside the file first,
+                // then the separate text files, which are handed to it one by one.
+                val subs = streams.filter { it.type == MediaStreamType.SUBTITLE }.sortedBy { it.index }
+                val internalSubs = subs.filter { !it.isExternal }
+                val externalSubs = subs.filter { it.isExternal && it.isTextSubtitleStream }
+                val sourceId = source?.id ?: itemId.toString().replace("-", "")
+                val sideloaded = externalSubs.map { s ->
+                    ExternalSubtitle(
+                        url = "${baseUrl}/Videos/$itemId/$sourceId/Subtitles/${s.index}/0/Stream.vtt?api_key=$accessToken",
+                        language = s.language,
+                        label = s.title ?: s.displayTitle,
+                    )
+                }
+                // -1 is the web client's way of saying "no subtitles"
+                val subtitleOrdinal = requestedSubtitleIndex?.takeIf { it >= 0 }?.let { index ->
+                    val inFile = internalSubs.indexOfFirst { it.index == index }
+                    val beside = externalSubs.indexOfFirst { it.index == index }
+                    when {
+                        inFile >= 0 -> inFile
+                        beside >= 0 -> internalSubs.size + beside
+                        else -> null
+                    }
+                }
+                val episode = if (dto.seriesName != null) {
+                    val number = listOfNotNull(
+                        dto.parentIndexNumber?.let { "S%02d".format(it) },
+                        dto.indexNumber?.let { "E%02d".format(it) },
+                    ).joinToString("")
+                    listOf(dto.seriesName, number).filter { !it.isNullOrBlank() }.joinToString(" ")
+                } else null
+                PlaybackTarget(
+                    item = dto.toJellyfinItem(),
+                    isVideo = dto.type in NATIVE_VIDEO_KINDS,
+                    audioOrdinal = ordinal,
+                    subtitleOrdinal = subtitleOrdinal,
+                    externalSubtitles = sideloaded,
+                    details = FilmDetails(
+                        communityRating = dto.communityRating,
+                        criticRating = dto.criticRating,
+                        officialRating = dto.officialRating,
+                        year = dto.productionYear,
+                        episode = episode,
+                    ),
+                )
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to resolve playback for $itemId", e)
+            null
+        }
+    }
+
+    private fun parseUuid(raw: String): UUID? = try {
+        val hex = raw.replace("-", "")
+        if (hex.length != 32) null
+        else UUID.fromString(
+            "${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-" +
+                "${hex.substring(16, 20)}-${hex.substring(20)}"
+        )
+    } catch (e: IllegalArgumentException) {
+        null
     }
 
     // --- Playback State Reporting ---
@@ -552,3 +691,56 @@ fun updateCachedItemPosition(
     }
     return updatedItems to updatedLibraries
 }
+
+/** Item kinds handed to the native player; anything else stays in the web client. */
+private val NATIVE_VIDEO_KINDS = setOf(
+    BaseItemKind.MOVIE,
+    BaseItemKind.EPISODE,
+    BaseItemKind.VIDEO,
+    BaseItemKind.MUSIC_VIDEO,
+    BaseItemKind.TRAILER,
+    BaseItemKind.RECORDING,
+)
+
+/** Saved-login data for the Jellyfin web client. [userId] is 32 hex digits, as the web client stores it. */
+data class WebSession(
+    val baseUrl: String,
+    val accessToken: String,
+    val userId: String,
+    val serverId: String,
+    val serverName: String,
+    val deviceId: String,
+)
+
+/** Result of [JellyfinClient.resolvePlayback]. */
+data class PlaybackTarget(
+    val item: JellyfinItem,
+    val isVideo: Boolean,
+    val audioOrdinal: Int?,
+    /** Position of the wanted subtitle track among those the player sees, or null for none. */
+    val subtitleOrdinal: Int? = null,
+    val externalSubtitles: List<ExternalSubtitle> = emptyList(),
+    val details: FilmDetails = FilmDetails(),
+)
+
+/** A subtitle file that lives beside the film on the server, served as WebVTT. */
+data class ExternalSubtitle(val url: String, val language: String?, val label: String?)
+
+/** What the library knows about a film, for the player's information line. */
+data class FilmDetails(
+    val communityRating: Float? = null,
+    val criticRating: Float? = null,
+    val officialRating: String? = null,
+    val year: Int? = null,
+    /** "Series name S01E02" for an episode, null for a film. */
+    val episode: String? = null,
+)
+
+/**
+ * Artwork for an item, best first: its wide backdrop, then its main image. Used as the
+ * panel background of the film in progress.
+ */
+fun artworkUrls(baseUrl: String, itemId: UUID, accessToken: String?): List<String> = listOf(
+    "$baseUrl/Items/$itemId/Images/Backdrop/0?maxWidth=960&quality=70&api_key=$accessToken",
+    "$baseUrl/Items/$itemId/Images/Primary?maxWidth=960&quality=70&api_key=$accessToken",
+)

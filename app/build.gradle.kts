@@ -7,7 +7,8 @@ plugins {
 
 android {
   namespace = "com.quest.jellyquest"
-  compileSdk = 34
+  // 35 is required by Media3 1.5 (compile-time only; targetSdk stays 34 for HorizonOS)
+  compileSdk = 35
 
   defaultConfig {
     applicationId = "com.quest.jellyquest"
@@ -87,6 +88,7 @@ dependencies {
   implementation(libs.media3.exoplayer)
   implementation(libs.media3.exoplayer.dash)
   implementation(libs.media3.ui)
+  implementation(libs.media3.ffmpeg.decoder)
 
   // Spatial Audio
   implementation(libs.meta.spatial.sdk.spatialaudio)

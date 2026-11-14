@@ -1,5 +1,12 @@
 package com.quest.jellyquest
 
+/**
+ * How far the viewer sits above the seat floor of a room, so that the screen stands
+ * lower in the field of view. The rooms keep their own geometry: raising the viewer
+ * is the same as lowering the screen and everything around it.
+ */
+const val VIEWER_LIFT_M = 0.3f
+
 /** Height of the virtual stage where the screen bottom sits, in meters. */
 const val STAGE_HEIGHT = 1.0f
 
@@ -35,6 +42,6 @@ val DEFAULT_SCREEN = ScreenConfig(
  */
 data class TheaterState(
     val screen: ScreenConfig = DEFAULT_SCREEN,
-    val riserHeightM: Float = DEFAULT_SEAT.riserHeightM,
+    val riserHeightM: Float = DEFAULT_SEAT.riserHeightM + VIEWER_LIFT_M,
     val room: RoomGeometry = TheaterEnvironment.computeRoom(DEFAULT_EXPERIENCE),
 )

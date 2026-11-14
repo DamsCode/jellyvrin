@@ -17,8 +17,10 @@ object ViewerLayout {
     const val SEATED_EYE_HEIGHT = 1.1f
 
     // Browse panel placement relative to viewer
-    const val BROWSE_FORWARD = 0.6f
-    const val BROWSE_LEFT = 0.4f
+    // Kept inside 0.5 m: the seat-back of the row in front stands about there and
+    // would hide anything placed beyond it.
+    const val BROWSE_FORWARD = 0.8f
+    const val BROWSE_LEFT = 0.5f
     const val BROWSE_BELOW_EYE = 0.2f
     const val BROWSE_TILT_DEG = 15f
 
@@ -29,6 +31,25 @@ object ViewerLayout {
     const val ARMREST_SIDE_OFFSET = 0.30f  // distance to each side of center
     const val ARMREST_FORWARD_OFFSET = 0.10f // slightly forward of body center
     const val ARMREST_BELOW_EYE = 0.45f    // below seated eye height (elbow level)
+
+    // Player controls: a low bar over the lap, well under the sight line to the screen
+    // and nearer than the seat-back of the row in front.
+    const val PLAYER_WIDTH = 0.44f
+    const val PLAYER_HEIGHT = 0.30f
+    const val PLAYER_DP_PER_METER = 1400f
+    const val PLAYER_FORWARD = 0.42f
+    const val PLAYER_BELOW_EYE = 0.34f
+    const val PLAYER_TILT_DEG = 40f
+
+    /** Position the player controls in front of the viewer, tilted up toward the eyes. */
+    fun playerControlsPose(anchor: Anchor, riserHeightM: Float): Pose {
+        val xz = anchor.position + anchor.forward * PLAYER_FORWARD
+        val position = Vector3(xz.x, SEATED_EYE_HEIGHT + riserHeightM - PLAYER_BELOW_EYE, xz.z)
+        val yawDeg = Math.toDegrees(
+            Math.atan2(anchor.forward.x.toDouble(), anchor.forward.z.toDouble())
+        ).toFloat()
+        return Pose(position, Quaternion(PLAYER_TILT_DEG, yawDeg, 0f))
+    }
 
     /** Position an armrest at the viewer's side. */
     fun armrestPose(anchor: Anchor, riserHeightM: Float, isLeft: Boolean): Pose {

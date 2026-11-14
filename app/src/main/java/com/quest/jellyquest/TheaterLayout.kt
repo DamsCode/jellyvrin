@@ -10,9 +10,18 @@ import com.meta.spatial.core.Vector3
  */
 object TheaterLayout {
 
-    /** Compute the screen panel's world-space pose from anchor and screen config. */
-    fun screenPose(anchor: Anchor, screen: ScreenConfig): Pose {
-        val xz = anchor.position + anchor.forward * screen.distanceM
+    /**
+     * Compute the screen panel's world-space pose from anchor and screen config.
+     *
+     * [lateralOffsetM] shifts the screen sideways, toward the viewer's left. A GLB
+     * room is shifted that way so the viewer lands in a seat instead of the centre
+     * aisle (see [glbEnvironmentPose]); the screen must follow the room, otherwise
+     * it sits off-centre in its frame. Pass [GLB_LATERAL_OFFSET] for GLB rooms and
+     * 0 for procedural rooms, which are built around the viewer.
+     */
+    fun screenPose(anchor: Anchor, screen: ScreenConfig, lateralOffsetM: Float = 0f): Pose {
+        val xz = anchor.position + anchor.forward * screen.distanceM -
+            anchor.right * lateralOffsetM
         val position = Vector3(xz.x, screen.screenCenterY, xz.z)
         return Pose(position, anchor.rotation)
     }
@@ -73,12 +82,17 @@ object TheaterLayout {
      * rather than the aisle.
      */
     private const val GLB_SCREEN_WALL_OFFSET = 0.2f
-    private const val GLB_LATERAL_OFFSET = 0.945f  // Seats_All translation (1.095) - fine-tune (0.15)
+    // The Multiplex seats are one central block: the middle seat is on the screen axis
+    const val GLB_LATERAL_OFFSET = 0f
 
-    fun glbEnvironmentPose(anchor: Anchor, screen: ScreenConfig): Pose {
+    fun glbEnvironmentPose(
+        anchor: Anchor,
+        screen: ScreenConfig,
+        lateralOffsetM: Float = GLB_LATERAL_OFFSET,
+    ): Pose {
         val xz = anchor.position +
             anchor.forward * (screen.distanceM + GLB_SCREEN_WALL_OFFSET) -
-            anchor.right * GLB_LATERAL_OFFSET
+            anchor.right * lateralOffsetM
         return Pose(Vector3(xz.x, 0f, xz.z), anchor.rotation)
     }
 

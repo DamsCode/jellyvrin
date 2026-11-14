@@ -1,7 +1,7 @@
 package com.quest.jellyquest
 
+import android.content.Context
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,12 +10,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,438 +31,285 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.meta.spatial.uiset.button.PrimaryButton
-import com.meta.spatial.uiset.button.SecondaryButton
-import com.meta.spatial.uiset.theme.LocalColorScheme
-import com.meta.spatial.uiset.theme.SpatialTheme
+import androidx.compose.ui.unit.sp
 import com.quest.jellyquest.streaming.AuthState
 import com.quest.jellyquest.streaming.JellyfinClient
-import com.quest.jellyquest.streaming.JellyfinItem
-import com.quest.jellyquest.streaming.PlaybackReporter
 import kotlinx.coroutines.launch
-import java.util.UUID
-
-enum class BrowseTab { BROWSE, THEATER }
 
 /**
- * Tabbed panel combining media browsing and theater configuration.
- * Uses Quick Connect for authentication — no typing passwords in VR.
+ * Holds the panel's content. While the system keyboard is up, the headset moves window focus to
+ * it, and a text field that is told it lost the window's focus closes its connection to
+ * the keyboard: typing then goes nowhere. The panel is what is typed into, so it is told
+ * that it keeps its focus.
+ */
+class FocusKeepingFrame(context: Context, content: android.view.View) : android.widget.FrameLayout(context) {
+    init {
+        addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    override fun dispatchWindowFocusChanged(hasFocus: Boolean) {
+        super.dispatchWindowFocusChanged(true)
+    }
+}
+
+/**
+ * The settings panel (X button): one page with the server connection, then the room,
+ * screen and audio options.
  */
 @Composable
 fun BrowsePanel(
     jellyfinClient: JellyfinClient,
-    onMediaSelected: (JellyfinItem) -> Unit,
+    onReloadWebUi: () -> Unit,
     currentScreen: ScreenConfig,
     onTheaterSelected: (theater: TheaterExperience, seat: SeatPosition) -> Unit,
     spatialAudioEnabled: Boolean = true,
     onSpatialAudioToggled: (Boolean) -> Unit = {},
     roomAcousticsEnabled: Boolean = true,
     onRoomAcousticsToggled: (Boolean) -> Unit = {},
+    screenCurved: Boolean = true,
+    enlargeNarrowVideo: Boolean = true,
+    onEnlargeNarrowVideoToggled: (Boolean) -> Unit = {},
+    onScreenCurvedToggled: (Boolean) -> Unit = {},
+    onResetPanelPosition: () -> Unit = {},
+    onMovePanel: (dxFraction: Float, dyFraction: Float) -> Unit = { _, _ -> },
+) {
+    NeonPanel(onDragBy = onMovePanel) {
+        Text(text = "CONFIGURATION", style = Neon.Title)
+        Spacer(modifier = Modifier.height(10.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(Brush.horizontalGradient(listOf(Neon.Cyan, Neon.Violet, Neon.Magenta.copy(alpha = 0f)))),
+        )
+        Spacer(modifier = Modifier.height(20.dp))
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+        ) {
+            ServerSection(jellyfinClient = jellyfinClient, onReloadWebUi = onReloadWebUi)
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            TheaterPickerContent(
+                currentScreen = currentScreen,
+                onTheaterSelected = onTheaterSelected,
+                spatialAudioEnabled = spatialAudioEnabled,
+                onSpatialAudioToggled = onSpatialAudioToggled,
+                roomAcousticsEnabled = roomAcousticsEnabled,
+                onRoomAcousticsToggled = onRoomAcousticsToggled,
+                screenCurved = screenCurved,
+                enlargeNarrowVideo = enlargeNarrowVideo,
+                onEnlargeNarrowVideoToggled = onEnlargeNarrowVideoToggled,
+                onScreenCurvedToggled = onScreenCurvedToggled,
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            SectionCard(title = "Menu") {
+                Text(text = "Move it", style = Neon.Body)
+                Text(
+                    text = "Drag the bar at the top of the menu, or of the player, to put it where you like. It stays there.",
+                    style = Neon.Hint,
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                JqButton(label = "Reset position", onClick = onResetPanelPosition)
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+}
+
+/** Green when the app is signed in to the server, red otherwise, with a soft halo. */
+@Composable
+fun StatusLed(connected: Boolean, modifier: Modifier = Modifier) {
+    val colour = if (connected) Neon.Good else Neon.Bad
+    Box(
+        modifier = modifier
+            .size(28.dp)
+            .background(colour.copy(alpha = 0.14f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .background(colour.copy(alpha = 0.3f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(modifier = Modifier
+                .size(12.dp)
+                .background(colour, CircleShape))
+        }
+    }
+}
+
+/** What the LED says in words. */
+fun connectionLabel(state: AuthState): String = when (state) {
+    AuthState.AUTHENTICATED -> "Connected"
+    AuthState.QUICK_CONNECT_PENDING -> "Waiting for authorization…"
+    else -> "Not connected"
+}
+
+@Composable
+private fun ServerSection(
+    jellyfinClient: JellyfinClient,
+    onReloadWebUi: () -> Unit,
 ) {
     val authState by jellyfinClient.authState.collectAsState()
     val errorMessage by jellyfinClient.errorMessage.collectAsState()
     val serverUrl by jellyfinClient.serverUrl.collectAsState()
-    // Scope at this level survives child composable transitions (prompt -> waiting -> browser)
-    val scope = rememberCoroutineScope()
-    var activeTab by remember { mutableStateOf(BrowseTab.BROWSE) }
-
-    SpatialTheme(colorScheme = draculaSpatialColorScheme()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(SpatialTheme.shapes.large)
-                .background(brush = LocalColorScheme.current.panel)
-                .padding(24.dp),
-        ) {
-            // Tab bar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    if (activeTab == BrowseTab.BROWSE) {
-                        PrimaryButton(label = "Browse", expanded = true, onClick = {})
-                    } else {
-                        SecondaryButton(label = "Browse", expanded = true, onClick = { activeTab = BrowseTab.BROWSE })
-                    }
-                }
-                Box(modifier = Modifier.weight(1f)) {
-                    if (activeTab == BrowseTab.THEATER) {
-                        PrimaryButton(label = "Theater", expanded = true, onClick = {})
-                    } else {
-                        SecondaryButton(label = "Theater", expanded = true, onClick = { activeTab = BrowseTab.THEATER })
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.size(16.dp))
-
-            // Tab content
-            when (activeTab) {
-                BrowseTab.BROWSE -> {
-                    when (authState) {
-                        AuthState.DISCONNECTED, AuthState.ERROR -> {
-                            // Scan the local network for a Jellyfin server when the prompt appears.
-                            LaunchedEffect(Unit) { jellyfinClient.discoverServer() }
-                            QuickConnectPrompt(
-                                serverUrl = serverUrl,
-                                onConnect = {
-                                    scope.launch { jellyfinClient.startQuickConnect() }
-                                },
-                                errorMessage = if (authState == AuthState.ERROR) errorMessage else null,
-                            )
-                        }
-                        AuthState.QUICK_CONNECT_PENDING -> {
-                            QuickConnectWaiting(jellyfinClient = jellyfinClient)
-                        }
-                        AuthState.AUTHENTICATED -> {
-                            LibraryBrowser(
-                                jellyfinClient = jellyfinClient,
-                                onMediaSelected = onMediaSelected,
-                            )
-                        }
-                    }
-                }
-                BrowseTab.THEATER -> {
-                    TheaterPickerContent(
-                        currentScreen = currentScreen,
-                        onTheaterSelected = onTheaterSelected,
-                        spatialAudioEnabled = spatialAudioEnabled,
-                        onSpatialAudioToggled = onSpatialAudioToggled,
-                        roomAcousticsEnabled = roomAcousticsEnabled,
-                        onRoomAcousticsToggled = onRoomAcousticsToggled,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuickConnectPrompt(
-    serverUrl: String?,
-    onConnect: () -> Unit,
-    errorMessage: String?,
-) {
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = "JellyQuest",
-            style = SpatialTheme.typography.headline1Strong.copy(
-                color = SpatialTheme.colorScheme.primaryAlphaBackground,
-            ),
-        )
-
-        Spacer(modifier = Modifier.size(8.dp))
-
-        Text(
-            text = serverUrl ?: "Searching for server…",
-            style = SpatialTheme.typography.body2.copy(
-                color = SpatialTheme.colorScheme.secondaryAlphaBackground,
-            ),
-        )
-
-        Spacer(modifier = Modifier.size(24.dp))
-
-        Button(
-            onClick = onConnect,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = DraculaGreen,
-                contentColor = Color.Black,
-            ),
-        ) {
-            Text("Connect with Quick Connect")
-        }
-
-        if (errorMessage != null) {
-            Spacer(modifier = Modifier.size(16.dp))
-            Text(
-                text = errorMessage,
-                style = SpatialTheme.typography.body2.copy(
-                    color = Color(0xFFFF5555),
-                ),
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
-}
-
-@Composable
-private fun QuickConnectWaiting(jellyfinClient: JellyfinClient) {
     val code by jellyfinClient.quickConnectCode.collectAsState()
-
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = "Quick Connect",
-            style = SpatialTheme.typography.headline2Strong.copy(
-                color = SpatialTheme.colorScheme.primaryAlphaBackground,
-            ),
-        )
-
-        Spacer(modifier = Modifier.size(16.dp))
-
-        if (code != null) {
-            Text(
-                text = "Enter this code in your Jellyfin dashboard:",
-                style = SpatialTheme.typography.body1.copy(
-                    color = SpatialTheme.colorScheme.secondaryAlphaBackground,
-                ),
-                textAlign = TextAlign.Center,
-            )
-
-            Spacer(modifier = Modifier.size(16.dp))
-
-            // Large code display
-            Text(
-                text = code!!,
-                style = SpatialTheme.typography.headline1Strong.copy(
-                    color = DraculaGreen,
-                    letterSpacing = androidx.compose.ui.unit.TextUnit(8f, androidx.compose.ui.unit.TextUnitType.Sp),
-                ),
-            )
-
-            Spacer(modifier = Modifier.size(24.dp))
-
-            Text(
-                text = "Waiting for authorization...",
-                style = SpatialTheme.typography.body2.copy(
-                    color = SpatialTheme.colorScheme.secondaryAlphaBackground,
-                ),
-            )
-        } else {
-            Text(
-                text = "Connecting to server...",
-                style = SpatialTheme.typography.body1.copy(
-                    color = SpatialTheme.colorScheme.secondaryAlphaBackground,
-                ),
-            )
-        }
-
-        Spacer(modifier = Modifier.size(16.dp))
-
-        Text(
-            text = "Cancel",
-            style = SpatialTheme.typography.body2.copy(color = Color(0xFFFF5555)),
-            modifier = Modifier.clickable { jellyfinClient.disconnect() },
-        )
-    }
-}
-
-@Composable
-private fun LibraryBrowser(
-    jellyfinClient: JellyfinClient,
-    onMediaSelected: (JellyfinItem) -> Unit,
-) {
     val scope = rememberCoroutineScope()
-    var currentItems by remember { mutableStateOf<List<JellyfinItem>?>(null) }
-    var breadcrumb by remember { mutableStateOf<List<Pair<String, UUID?>>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
 
-    // Use pre-fetched data if available, otherwise fetch on demand
-    LaunchedEffect(Unit) {
-        val cached = jellyfinClient.cachedLibraries.value
-        if (cached != null) {
-            currentItems = cached
-        } else {
-            isLoading = true
-            currentItems = jellyfinClient.getLibraries()
-            isLoading = false
+    var address by remember { mutableStateOf(serverUrl ?: "") }
+    var edited by remember { mutableStateOf(false) }
+    // A server found on the network or restored from the saved session fills the field
+    // until the user types something of their own
+    LaunchedEffect(serverUrl) { if (!edited) address = serverUrl ?: "" }
+    LaunchedEffect(authState) {
+        if (authState == AuthState.DISCONNECTED || authState == AuthState.ERROR) {
+            jellyfinClient.discoverServer()
         }
     }
 
-    // Header
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = breadcrumb.lastOrNull()?.first ?: "Libraries",
-            style = SpatialTheme.typography.headline2Strong.copy(
-                color = SpatialTheme.colorScheme.primaryAlphaBackground,
-            ),
-        )
-        Text(
-            text = "Disconnect",
-            style = SpatialTheme.typography.body2.copy(color = Color(0xFFFF5555)),
-            modifier = Modifier.clickable { jellyfinClient.disconnect() },
-        )
-    }
+    val connected = authState == AuthState.AUTHENTICATED
+    val pending = authState == AuthState.QUICK_CONNECT_PENDING
+    val typed = normalizeServerUrl(address)
 
-    // Back button when navigating
-    if (breadcrumb.isNotEmpty()) {
-        Spacer(modifier = Modifier.size(8.dp))
-        Text(
-            text = "< Back",
-            style = SpatialTheme.typography.body1.copy(color = DraculaCyan),
-            modifier = Modifier.clickable {
-                val newBreadcrumb = breadcrumb.dropLast(1)
-                val parentId = newBreadcrumb.lastOrNull()?.second
-                // Check cache before fetching
-                val cached = if (parentId != null) {
-                    jellyfinClient.cachedItems.value[parentId]
-                } else {
-                    jellyfinClient.cachedLibraries.value
-                }
-                if (cached != null) {
-                    breadcrumb = newBreadcrumb
-                    currentItems = cached
-                } else {
-                    isLoading = true
-                    scope.launch {
-                        breadcrumb = newBreadcrumb
-                        currentItems = if (parentId != null) {
-                            jellyfinClient.getItems(parentId)
-                        } else {
-                            jellyfinClient.getLibraries()
-                        }
-                        isLoading = false
-                    }
-                }
-            },
-        )
-    }
-
-    Spacer(modifier = Modifier.size(16.dp))
-
-    if (isLoading) {
-        Text(
-            text = "Loading...",
-            style = SpatialTheme.typography.body1.copy(
-                color = SpatialTheme.colorScheme.secondaryAlphaBackground,
-            ),
-        )
-    } else {
-        val items = currentItems ?: emptyList()
-        if (items.isEmpty()) {
+    SectionCard(
+        title = "Server",
+        trailing = {
+            StatusLed(connected = connected)
+            Spacer(modifier = Modifier.width(10.dp))
             Text(
-                text = "No items found",
-                style = SpatialTheme.typography.body1.copy(
-                    color = SpatialTheme.colorScheme.secondaryAlphaBackground,
+                text = connectionLabel(authState),
+                style = TextStyle(
+                    color = if (connected) Neon.Good else Neon.TextDim,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
                 ),
             )
-        } else {
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(items) { item ->
-                    BrowseListItem(
-                        item = item,
-                        onClick = {
-                            if (item.isFolder) {
-                                val cachedChildren = jellyfinClient.cachedItems.value[item.id]
-                                if (cachedChildren != null) {
-                                    currentItems = cachedChildren
-                                    breadcrumb = breadcrumb + (item.name to item.id)
-                                } else {
-                                    isLoading = true
-                                    scope.launch {
-                                        val children = jellyfinClient.getItems(item.id)
-                                        currentItems = children
-                                        breadcrumb = breadcrumb + (item.name to item.id)
-                                        isLoading = false
-                                    }
-                                }
-                            } else {
-                                onMediaSelected(item)
-                            }
-                        },
+        },
+    ) {
+        OutlinedTextField(
+            value = address,
+            onValueChange = {
+                address = it
+                edited = true
+            },
+            enabled = !pending,
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            textStyle = TextStyle(color = Neon.Text, fontSize = 17.sp),
+            label = { Text("Server address") },
+            placeholder = { Text("http://192.168.1.10:8096") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Neon.Text,
+                unfocusedTextColor = Neon.Text,
+                disabledTextColor = Neon.TextDim,
+                focusedBorderColor = Neon.Cyan,
+                unfocusedBorderColor = Neon.CardLine,
+                disabledBorderColor = Neon.CardLine,
+                cursorColor = Neon.Cyan,
+                focusedLabelColor = Neon.Cyan,
+                unfocusedLabelColor = Neon.TextDim,
+                disabledLabelColor = Neon.TextDim,
+                focusedPlaceholderColor = Neon.TextDim,
+                unfocusedPlaceholderColor = Neon.TextDim,
+                focusedContainerColor = Neon.Ink,
+                unfocusedContainerColor = Neon.Ink,
+                disabledContainerColor = Neon.Ink,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        when {
+            pending -> {
+                if (code != null) {
+                    Text(
+                        text = "Enter this code in your Jellyfin dashboard",
+                        style = Neon.Hint,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = code!!,
+                        style = TextStyle(
+                            color = Neon.Good,
+                            fontSize = 40.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 10.sp,
+                        ),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Text(text = "Connecting to server…", style = Neon.Hint)
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                JqButton(label = "Cancel", onClick = { jellyfinClient.disconnect() })
+            }
+            connected && typed == serverUrl -> {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    JqButton(label = "Reload Jellyfin", onClick = onReloadWebUi)
+                    JqButton(label = "Disconnect", danger = true, onClick = { jellyfinClient.disconnect() })
                 }
             }
+            else -> {
+                JqButton(
+                    label = if (connected) "Switch server" else "Connect",
+                    primary = true,
+                    enabled = typed != null,
+                    onClick = {
+                        focus.clearFocus()
+                        edited = false
+                        scope.launch {
+                            if (connected) jellyfinClient.disconnect()
+                            jellyfinClient.startQuickConnect(typed)
+                        }
+                    },
+                )
+            }
+        }
+
+        if (authState == AuthState.ERROR && errorMessage != null) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(text = errorMessage!!, style = TextStyle(color = Neon.Bad, fontSize = 14.sp))
         }
     }
 }
 
-@Composable
-private fun BrowseListItem(
-    item: JellyfinItem,
-    onClick: () -> Unit,
-) {
-    val hasPosition = !item.isFolder && item.playbackPositionTicks > 0
-    val hasProgress = hasPosition && item.runTimeTicks > 0
-    val fullyWatched = hasProgress && PlaybackReporter.isFullyWatched(
-        item.playbackPositionTicks, item.runTimeTicks,
-    )
-    val progressPercent = if (hasProgress) {
-        PlaybackReporter.computeProgressPercent(item.playbackPositionTicks, item.runTimeTicks)
-    } else 0
-    val remainingMin = if (hasProgress && !fullyWatched) {
-        PlaybackReporter.computeRemainingMinutes(item.playbackPositionTicks, item.runTimeTicks)
-    } else 0
+/**
+ * The lifecycle and saved-state owners Compose looks for in the view tree. A panel made
+ * with a plain view registration has none of its own, so this one stands in: always resumed.
+ */
+class PanelOwner : androidx.lifecycle.LifecycleOwner, androidx.savedstate.SavedStateRegistryOwner {
+    private val registry = androidx.lifecycle.LifecycleRegistry(this)
+    private val controller = androidx.savedstate.SavedStateRegistryController.create(this)
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 12.dp, horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = if (item.isFolder) "[+]" else "   ",
-                style = SpatialTheme.typography.body1.copy(
-                    color = if (item.isFolder) DraculaYellow else DraculaGreen,
-                ),
-            )
-            Spacer(modifier = Modifier.size(12.dp))
-            Text(
-                text = item.name,
-                style = SpatialTheme.typography.body1.copy(
-                    color = SpatialTheme.colorScheme.primaryAlphaBackground,
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (fullyWatched) {
-                Spacer(modifier = Modifier.size(8.dp))
-                Text(
-                    text = "Watched",
-                    style = SpatialTheme.typography.body2.copy(color = DraculaGreen),
-                )
-            } else if (hasProgress && remainingMin > 0) {
-                Spacer(modifier = Modifier.size(8.dp))
-                Text(
-                    text = "${remainingMin} min left",
-                    style = SpatialTheme.typography.body2.copy(color = DraculaOrange),
-                )
-            } else if (hasPosition && !hasProgress) {
-                Spacer(modifier = Modifier.size(8.dp))
-                Text(
-                    text = "In Progress",
-                    style = SpatialTheme.typography.body2.copy(color = DraculaOrange),
-                )
-            }
-        }
-        if (hasProgress && !fullyWatched && progressPercent > 0) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
-                    .background(DraculaCurrentLine)
-                    .height(2.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progressPercent / 100f)
-                        .background(DraculaPurple)
-                        .height(2.dp),
-                )
-            }
-        }
+    init {
+        controller.performAttach()
+        controller.performRestore(null)
+        registry.currentState = androidx.lifecycle.Lifecycle.State.RESUMED
     }
+
+    override val lifecycle: androidx.lifecycle.Lifecycle get() = registry
+    override val savedStateRegistry: androidx.savedstate.SavedStateRegistry get() = controller.savedStateRegistry
 }

@@ -99,4 +99,32 @@ class ScreenFitTest {
         val centerY = screenBottom + h / 2f
         assertEquals(1.945f, centerY, 0.01f)
     }
+
+    // --- Enlarging videos less wide than the screen ---
+
+    @Test
+    fun `16 to 9 video on a scope screen is enlarged to the full width`() {
+        val (w, h) = enlargeVideoToScreen(12f, 5f, 1920, 1080)
+        assertEquals(12f, w, 0.01f)
+        assertEquals(6.75f, h, 0.01f)
+    }
+
+    @Test
+    fun `video as wide as the screen or wider is fitted as before`() {
+        assertEquals(fitVideoToScreen(12f, 5f, 3840, 1600), enlargeVideoToScreen(12f, 5f, 3840, 1600))
+        assertEquals(fitVideoToScreen(12f, 5f, 3840, 1390), enlargeVideoToScreen(12f, 5f, 3840, 1390))
+    }
+
+    @Test
+    fun `very tall video stops growing at the height limit`() {
+        // 4:3 would be 9 m tall at full width: capped at 1.4 x 5 m = 7 m
+        val (w, h) = enlargeVideoToScreen(12f, 5f, 1440, 1080)
+        assertEquals(7f, h, 0.01f)
+        assertEquals(7f * 4f / 3f, w, 0.01f)
+    }
+
+    @Test
+    fun `unknown video size uses the screen as it is`() {
+        assertEquals(12f to 5f, enlargeVideoToScreen(12f, 5f, 0, 0))
+    }
 }
