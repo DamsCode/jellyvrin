@@ -132,6 +132,10 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
             tint[0] = c.spec.r; tint[1] = c.spec.g; tint[2] = c.spec.b
             if (c.followsFilm && followAmount > 0.001f) {
                 ScreenGlow.followedColour(floatArrayOf(c.spec.r, c.spec.g, c.spec.b), filmShown.average, followAmount, tint)
+                // While they follow the film they are softer than the lights of the room: the wall behind
+                // them is dark, and a bright lamp there draws the eye away from the picture
+                val soften = 1f - (followAmount / FOLLOW_AMOUNT).coerceIn(0f, 1f) * (1f - FOLLOW_LEVEL)
+                for (i in 0..2) tint[i] *= soften
             }
             c.texture.clear(tint[0] * k, tint[1] * k, tint[2] * k, 1f)
         }
@@ -312,7 +316,8 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         const val WAVE_STEP_SECONDS = 0.1f      // the wave moves slowly: 10 times a second is smooth
         const val UNCHANGED_EPSILON = 0.003f
         const val EASE_PER_SECOND = 8f
-        const val FOLLOW_AMOUNT = 0.8f
+        const val FOLLOW_AMOUNT = 0.55f   // how far the lights take the film's hue (they keep some of their warm own)
+        const val FOLLOW_LEVEL = 0.5f     // how bright they are while following it, against their own level
         // Whether the model's x axis runs the other way from the picture's left and right
         const val MIRROR_GLOW_X = true
         val BLACK = EdgeColors.black()
