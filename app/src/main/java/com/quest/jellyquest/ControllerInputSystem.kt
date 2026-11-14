@@ -12,7 +12,6 @@ import com.meta.spatial.toolkit.Controller
  *
  * Left controller:
  *   X — toggle settings panel
- *   Thumbstick left/right — seek backward/forward 10s
  *
  * Right controller:
  *   A — play/pause
@@ -22,15 +21,13 @@ class ControllerInputSystem(
     private val onBrowseToggle: () -> Unit = {},
     private val onPlayPauseToggle: () -> Unit = {},
     private val onControlsToggle: () -> Unit = {},
-    private val onSeekForward: () -> Unit = {},
-    private val onSeekBackward: () -> Unit = {},
     private val onMoveCloser: () -> Unit = {},
     private val onMoveBack: () -> Unit = {},
 ) : SystemBase() {
 
   companion object {
     private const val TAG = "VirtualMonitor"
-    private const val SEEK_COOLDOWN_MS = 400L
+    private const val STICK_COOLDOWN_MS = 400L
   }
 
   // Debounce flags: prevent double-fire if changedButtons persists across frames
@@ -38,8 +35,7 @@ class ControllerInputSystem(
   private var bButtonHandled = false
   private var xButtonHandled = false
 
-  // Seek cooldown: thumbstick is continuous, so we throttle seek events
-  private var lastSeekTime = 0L
+  // The thumbstick is continuous, so its row changes are throttled
   private var lastMoveTime = 0L
 
   override fun execute() {
@@ -66,7 +62,7 @@ class ControllerInputSystem(
 
     // Right thumbstick up / down → one row closer / further (throttled)
     val moveNow = System.currentTimeMillis()
-    if (moveNow - lastMoveTime >= SEEK_COOLDOWN_MS) {
+    if (moveNow - lastMoveTime >= STICK_COOLDOWN_MS) {
       if ((rightController.buttonState and ButtonBits.ButtonThumbRU) != 0) {
         onMoveCloser()
         lastMoveTime = moveNow
@@ -97,22 +93,6 @@ class ControllerInputSystem(
         onBrowseToggle()
       } else if (!xDown && xChanged) {
         xButtonHandled = false
-      }
-
-      // Left thumbstick left/right → seek backward/forward (continuous with cooldown)
-      val now = System.currentTimeMillis()
-      if (now - lastSeekTime >= SEEK_COOLDOWN_MS) {
-        val thumbLeft = (controller.buttonState and ButtonBits.ButtonThumbLL) != 0
-        val thumbRight = (controller.buttonState and ButtonBits.ButtonThumbLR) != 0
-        if (thumbLeft) {
-          Log.d(TAG, "Left thumbstick left → seek backward")
-          onSeekBackward()
-          lastSeekTime = now
-        } else if (thumbRight) {
-          Log.d(TAG, "Left thumbstick right → seek forward")
-          onSeekForward()
-          lastSeekTime = now
-        }
       }
     }
   }

@@ -18,7 +18,6 @@ Built with the [Meta Spatial SDK](https://developers.meta.com/horizon/documentat
 | **X** (left controller) | Toggle settings panel (server, theater and seat, audio) |
 | **A** (right controller) | Play / Pause |
 | **B** (right controller) | During a film: show / hide the player controls. In the Jellyfin interface: go back one page |
-| **Left thumbstick** left / right | Seek 10 s backward / forward |
 | **Right thumbstick** up / down | Move one row closer to / further from the screen |
 | **Trigger** | Click in the Jellyfin interface and panels |
 

@@ -490,21 +490,9 @@ class JellyQuestActivity : AppSystemActivity() {
                 jellyfinWeb.goBack()
               }
             },
-            onSeekForward = {
-              if (filmActive) {
-                exoPlayerSource.seekForward()
-                showPlayerControls()
-              }
-            },
             // Right thumbstick up / down: one row closer to / further from the screen
             onMoveCloser = { moveRows(1) },
             onMoveBack = { moveRows(-1) },
-            onSeekBackward = {
-              if (filmActive) {
-                exoPlayerSource.seekBackward()
-                showPlayerControls()
-              }
-            },
         )
     )
   }
