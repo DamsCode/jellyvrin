@@ -51,6 +51,10 @@ object ScreenGlow {
         val edgeFadeM: Float = 0f,
         /** Above 1, dim colours are dimmed more than bright ones: a dark picture gives a faint glow, not a haze. */
         val contrast: Float = 1f,
+        /** Share of the white part of a colour (its dimmest channel) taken out: greys and beiges stop making a haze. */
+        val whiteRemoval: Float = 0f,
+        /** Above 1, colours are pushed away from grey before the white is taken out. */
+        val saturation: Float = 1f,
     )
 
     /**
@@ -92,7 +96,8 @@ object ScreenGlow {
             textureW = 64, textureH = 16, reachM = 1.1f, strength = 0.9f),
         // A wide picture fills the screen and leaves only a ring of wall to light: a bright band
         // that ends cleanly reads better there than a long haze
-        strength = 1.15f, falloffPower = 2f, edgeFadeM = 1.2f, contrast = 1.5f,
+        strength = 1.3f, falloffPower = 2f, edgeFadeM = 1.2f, contrast = 1.5f,
+        whiteRemoval = 0.7f, saturation = 1.3f,
     )
 
     /**
@@ -123,6 +128,14 @@ object ScreenGlow {
                     continue
                 }
                 colourAt(colors, x, z, rgb, picture)
+                if (spec.saturation != 1f) {
+                    val luma = 0.2126f * rgb[0] + 0.7152f * rgb[1] + 0.0722f * rgb[2]
+                    for (c in 0..2) rgb[c] = (luma + (rgb[c] - luma) * spec.saturation).coerceIn(0f, 1f)
+                }
+                if (spec.whiteRemoval > 0f) {
+                    val white = minOf(rgb[0], rgb[1], rgb[2]) * spec.whiteRemoval
+                    for (c in 0..2) rgb[c] -= white
+                }
                 if (spec.contrast != 1f) {
                     for (c in 0..2) rgb[c] = Math.pow(rgb[c].toDouble(), spec.contrast.toDouble()).toFloat()
                 }

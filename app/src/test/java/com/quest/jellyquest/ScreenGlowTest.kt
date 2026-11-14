@@ -184,6 +184,48 @@ class ScreenGlowTest {
         assertTrue(ScreenGlow.falloff(2.5f, 2f) < ScreenGlow.falloff(2.5f, 1f))
     }
 
+    private fun uniform(r: Float, g: Float, b: Float) = EdgeColors(
+        top = FloatArray(FilmColorSampler.TOP_SEGMENTS * 3) { listOf(r, g, b)[it % 3] },
+        left = FloatArray(FilmColorSampler.SIDE_SEGMENTS * 3) { listOf(r, g, b)[it % 3] },
+        right = FloatArray(FilmColorSampler.SIDE_SEGMENTS * 3) { listOf(r, g, b)[it % 3] },
+        bottom = FloatArray(FilmColorSampler.TOP_SEGMENTS * 3) { listOf(r, g, b)[it % 3] },
+        average = floatArrayOf(r, g, b),
+    )
+
+    private fun brightestAboveThePicture(pixels: IntArray, m: ScreenGlow.Spec): Int {
+        val col = m.textureW / 2
+        val row = (((m.z1 - (m.nominal.centreZ + m.nominal.halfH + 0.3f)) / (m.z1 - m.z0)) * m.textureH).toInt()
+        val p = pixels[row * m.textureW + col]
+        return red(p) + green(p) + blue(p)
+    }
+
+    @Test
+    fun `on the multiplex a grey or beige picture edge makes much less glow than a vivid one`() {
+        val m = ScreenGlow.MULTIPLEX
+        val grey = brightestAboveThePicture(ScreenGlow.pixels(uniform(0.6f, 0.58f, 0.55f), 1f, m), m)
+        val vivid = brightestAboveThePicture(ScreenGlow.pixels(uniform(0.7f, 0.1f, 0.9f), 1f, m), m)
+        assertTrue("grey $grey vs vivid $vivid", vivid > 4 * grey)
+    }
+
+    @Test
+    fun `white is removed from the multiplex glow but a pure colour keeps its strength`() {
+        val m = ScreenGlow.MULTIPLEX
+        val pure = ScreenGlow.pixels(uniform(1f, 0f, 0f), 1f, m)
+        val row = (((m.z1 - (m.nominal.centreZ + m.nominal.halfH + 0.3f)) / (m.z1 - m.z0)) * m.textureH).toInt()
+        val p = pure[row * m.textureW + m.textureW / 2]
+        assertTrue("red ${red(p)}", red(p) > 200)
+    }
+
+    @Test
+    fun `night city glow is left as it was`() {
+        // No saturation or white removal there: a plain grey still makes a plain grey glow
+        val n = ScreenGlow.NIGHT_CITY
+        assertEquals(1f, n.saturation, 0f)
+        assertEquals(0f, n.whiteRemoval, 0f)
+        val grey = ScreenGlow.pixels(uniform(0.5f, 0.5f, 0.5f), 1f, n)
+        assertTrue(grey.any { red(it) > 40 && red(it) == green(it) && green(it) == blue(it) })
+    }
+
     @Test
     fun `the floor in front of the screen mirrors the bottom edge of the picture`() {
         val m = ScreenGlow.MULTIPLEX
