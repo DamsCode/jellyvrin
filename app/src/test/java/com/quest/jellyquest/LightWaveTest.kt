@@ -101,6 +101,30 @@ class LightWaveTest {
     }
 
     @Test
+    fun `a change of colour travels as a front brighter than the steady tint`() {
+        // isolate the front from the distance effects
+        val flat = spec.copy(fadeInM = 0f, reachM = 1e6f, softness = 0f)
+        val h = ColourHistory()
+        var t = 0f
+        while (t <= 11f) {
+            // red until 10 s, then a quick change to blue over 0.4 s
+            val f = ((t - 10f) / 0.4f).coerceIn(0f, 1f)
+            h.add(t, floatArrayOf(1f - f, 0f, f))
+            t += 0.02f
+        }
+        // at 10.9 s the front is 12-22 m out (the change left the screen at 10.0-10.4 s)
+        val pixels = LightWave.wallPixels(h, 10.9f, flat)
+        fun blueAt(y: Float): Int {
+            val col = ((y - flat.y0) / (flat.y1 - flat.y0) * flat.columns).toInt()
+            return blue(pixels[col])
+        }
+        val inFront = blueAt(16f)   // the change is passing here
+        val steady = blueAt(5f)     // already blue for a while: only the steady tint
+        assertTrue("front $inFront vs steady $steady", inFront > steady * 2)
+        assertTrue(steady > 0)
+    }
+
+    @Test
     fun `the wave stays off beside the screen and builds up toward the audience`() {
         val h = ColourHistory()
         h.add(0f, floatArrayOf(1f, 1f, 1f))

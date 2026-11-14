@@ -88,14 +88,14 @@ object ScreenGlow {
 
     /**
      * scripts/build_theater.py: GLOW_* and FLOOR_GLOW_*; the screen of "Multiplex"
-     * (14 m x 5.86 m; the picture starts at 0.9 m, the frame at 1 m). The wall panel stands just in front of the wall, behind
+     * (14 m x 5.86 m; the picture starts at 1.15 m, the frame at 1 m). The wall panel stands just in front of the wall, behind
      * the picture's plane, so it is lit up to the picture's edge.
      */
     val MULTIPLEX = Spec(
         x0 = -8.9f, x1 = 8.9f, z0 = 0.1f, z1 = 9.2f,
         reachM = 0.6f, holeInPicture = false, textureW = 128, textureH = 64,
         // halfW is the picture's half-width seen from the front: 21 * sin(7 / 21), the arc of the curved screen
-        nominal = Picture(halfW = 6.877f, halfH = 2.93f, centreZ = 0.9f + 2.93f),
+        nominal = Picture(halfW = 6.877f, halfH = 2.93f, centreZ = 1.15f + 2.93f),
         floor = FloorPanel(x0 = -7.4f, x1 = 7.4f, y0 = 0.05f, y1 = 1.25f,
             textureW = 64, textureH = 16, reachM = 1.1f, strength = 0.9f),
         // A wide picture fills the screen and leaves only a ring of wall to light: a bright band

@@ -77,6 +77,12 @@ object LightWave {
         val fadeInM: Float = 0f,
         /** 0..1: how far the wave's colours are pulled toward grey, so that it tints the room instead of flooding it. */
         val softness: Float = 0f,
+        /** The share of the light that stays on while the colour is steady; the rest comes with a change of colour. */
+        val steady: Float = 1f,
+        /** How much brighter a change of colour is while it passes: a front of light that travels, instead of a tint. */
+        val frontGain: Float = 0f,
+        /** Seconds over which a change of colour is measured. */
+        val frontWindowS: Float = 0.2f,
         val columns: Int = 64,
         val wallRows: Int = 8,
         val ceilingRows: Int = 16,
@@ -84,18 +90,30 @@ object LightWave {
 
     /** scripts/build_theater.py: WAVE_Y0 and WAVE_Y1. */
     val MULTIPLEX = Spec(
-        y0 = 2.0f, y1 = 30.0f, speedMps = 24f, reachM = 25f, strength = 0.45f, fadeInM = 10f,
-        softness = 0.25f,
+        y0 = 2.0f, y1 = 30.0f, speedMps = 24f, reachM = 25f, strength = 0.6f, fadeInM = 10f,
+        softness = 0.25f, steady = 0.35f, frontGain = 3.0f, frontWindowS = 0.3f,
     )
 
     /** The colour on the panel at [y] metres from the screen, at [now]. */
-    private fun lightAt(history: ColourHistory, now: Float, y: Float, spec: Spec, gain: Float, out: FloatArray) {
-        history.at(now - y / spec.speedMps, out)
+    private fun lightAt(
+        history: ColourHistory, now: Float, y: Float, spec: Spec, gain: Float, out: FloatArray, previous: FloatArray,
+    ) {
+        val delayed = now - y / spec.speedMps
+        history.at(delayed, out)
+        // How much the colour is changing right here, right now: a front of light passing
+        var intensity = spec.steady
+        if (spec.frontGain > 0f) {
+            history.at(delayed - spec.frontWindowS, previous)
+            var change = 0f
+            for (c in 0..2) change += Math.abs(out[c] - previous[c])
+            intensity += spec.frontGain * change
+        }
         var k = spec.strength * gain * exp(-y / spec.reachM)
         if (spec.fadeInM > 0f) {
             val t = ((y - spec.y0) / spec.fadeInM).coerceIn(0f, 1f)
             k *= t * t * (3f - 2f * t)
         }
+        k *= intensity
         for (c in 0..2) out[c] *= k
         if (spec.softness > 0f) {
             val luma = 0.2126f * out[0] + 0.7152f * out[1] + 0.0722f * out[2]
@@ -113,9 +131,10 @@ object LightWave {
         val h = spec.wallRows
         val out = IntArray(w * h)
         val rgb = FloatArray(3)
+        val prev = FloatArray(3)
         for (col in 0 until w) {
             val y = spec.y0 + (col + 0.5f) / w * (spec.y1 - spec.y0)
-            lightAt(history, now, y, spec, gain, rgb)
+            lightAt(history, now, y, spec, gain, rgb, prev)
             for (row in 0 until h) {
                 // row 0 is the top of the wall
                 val height = 1f - (row + 0.5f) / h
@@ -135,9 +154,10 @@ object LightWave {
         val h = spec.ceilingRows
         val out = IntArray(w * h)
         val rgb = FloatArray(3)
+        val prev = FloatArray(3)
         for (col in 0 until w) {
             val y = spec.y0 + (col + 0.5f) / w * (spec.y1 - spec.y0)
-            lightAt(history, now, y, spec, gain, rgb)
+            lightAt(history, now, y, spec, gain, rgb, prev)
             val pixel = argb(rgb[0] * 0.8f, rgb[1] * 0.8f, rgb[2] * 0.8f)
             for (row in 0 until h) out[row * w + col] = pixel
         }

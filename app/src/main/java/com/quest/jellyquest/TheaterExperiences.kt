@@ -49,9 +49,10 @@ val THEATER_EXPERIENCES = listOf(
         description = "Standard moviegoing — 14m screen",
         screenWidthM = 14.0f,
         screenHeightM = 5.86f,
-        // The picture is 10 cm lower than the frame in the room model (scripts/build_theater.py:
-        // SCREEN_Z0 = 1 m), which covers the black band that would show under it
-        screenBottomM = 0.9f,
+        // The frame in the room model (scripts/build_theater.py) holds the picture from 1.00 m to 6.86 m,
+        // with a 15 cm black border. The picture sits 15 cm higher: its top is flush with the frame's outer
+        // edge, so no black band shows above it; the border shows below it instead.
+        screenBottomM = 1.15f,
         ceilingHeightM = 10.0f,
         seats = listOf(
             SeatPosition("Front", 12.49f, riserHeightM = 1.5925f),
