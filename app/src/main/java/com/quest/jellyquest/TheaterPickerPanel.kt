@@ -2,8 +2,10 @@ package com.quest.jellyquest
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -29,6 +31,8 @@ fun TheaterPickerContent(
     enlargeNarrowVideo: Boolean = true,
     onEnlargeNarrowVideoToggled: (Boolean) -> Unit = {},
     onScreenCurvedToggled: (Boolean) -> Unit = {},
+    lightOptions: LightOptions = LightOptions(),
+    onLightOptionsChanged: (LightOptions) -> Unit = {},
 ) {
     // Find which theater and seat are currently active based on screen dimensions
     var activeTheaterIndex by remember {
@@ -81,6 +85,47 @@ fun TheaterPickerContent(
             checked = enlargeNarrowVideo,
             onChange = onEnlargeNarrowVideoToggled,
         )
+    }
+
+    Spacer(modifier = Modifier.height(18.dp))
+
+    SectionCard(title = "Lights") {
+        NeonSwitchRow(
+            label = "Screen glow",
+            hint = "Light in the colours of the film around the screen",
+            checked = lightOptions.halo,
+            onChange = { onLightOptionsChanged(lightOptions.copy(halo = it)) },
+        )
+        NeonSwitchRow(
+            label = "Colour wave",
+            hint = "The colour crosses the room, from the screen to the back",
+            checked = lightOptions.wave,
+            onChange = { onLightOptionsChanged(lightOptions.copy(wave = it)) },
+        )
+        NeonSwitchRow(
+            label = "React to sound and cuts",
+            hint = "The wave flashes on a cut or a bass beat",
+            checked = lightOptions.reactToSound,
+            onChange = { onLightOptionsChanged(lightOptions.copy(reactToSound = it)) },
+        )
+        NeonSwitchRow(
+            label = "House lights on pause",
+            hint = "The room lights come back while the film is paused",
+            checked = lightOptions.pauseLights,
+            onChange = { onLightOptionsChanged(lightOptions.copy(pauseLights = it)) },
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(text = "Intensity", style = Neon.Body)
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            LightIntensity.values().forEach { level ->
+                SegChip(
+                    label = level.label,
+                    selected = lightOptions.intensity == level,
+                    onClick = { onLightOptionsChanged(lightOptions.copy(intensity = level)) },
+                )
+            }
+        }
     }
 
     Spacer(modifier = Modifier.height(18.dp))

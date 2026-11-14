@@ -11,6 +11,8 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Player
@@ -35,13 +37,27 @@ class ExoPlayerSource(context: Context) : StreamSource {
         private const val STALL_REPORT_AFTER_S = 12L
     }
 
+    /** Listens to the sound on its way to the speakers; the room's lights read the bass from it. */
+    val bassMeter = BassMeter()
+
     // EXTENSION_RENDERER_MODE_ON keeps the platform (MediaCodec) decoders first and
     // falls back to the bundled FFmpeg audio decoder for codecs the Quest cannot
     // decode itself (AC3, E-AC3, DTS, TrueHD). Without it, direct-played files with
     // those tracks play video-only, silently.
     val player: ExoPlayer = ExoPlayer.Builder(
         context,
-        DefaultRenderersFactory(context)
+        object : DefaultRenderersFactory(context) {
+            // The default audio path, with the bass meter added to it
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .setAudioProcessors(arrayOf(bassMeter))
+                .build()
+        }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true),
     ).build()

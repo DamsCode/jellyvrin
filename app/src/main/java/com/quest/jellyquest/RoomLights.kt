@@ -52,6 +52,13 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
     private var lastUpdateSeconds = -1f
     private var lastBindAttemptSeconds = -100f
     private var lastGlowSeconds = -100f
+    private var lastWaveSeconds = -100f
+
+    // The last glow painted, to skip a repaint that would change nothing, and the mask it used
+    private var lastPainted: EdgeColors? = null
+    private var lastPaintedStrength = -1f
+    private var lastPaintedPicture: ScreenGlow.Picture? = null
+    private var glowMask: ScreenGlow.Mask? = null
 
     /** What the film's edges look like now; the colours shown ease toward it. Null: no film. */
     private var filmTarget: EdgeColors? = null
@@ -59,13 +66,38 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
     private var followAmount = 0f
     private var glowDrawnBlack = false
 
+    // What the user chose (see LightOptions): halo and wave strengths, and whether the wave reacts to the sound
+    var haloGain = 1f
+    var waveGain = 1f
+    var reactToSound = true
+
+    // Flashes the wave carries out: a cut of the picture, a beat of the bass
+    private val pulse = PulseEnvelope()
+    private val beat = BeatDetector()
+    private var bassLevel = 0f
+    private val previousAverage = FloatArray(3)
+    private var hadFilm = false
+
     /** The screen's light over the last seconds, which the wave reads back with a delay. */
     private val history = ColourHistory()
     private var lastLitSeconds = -100f
 
     /** The colours along the film's edges (about four times a second), or null when no film plays. */
     fun setFilmColors(colors: EdgeColors?) {
+        // A cut: the picture's overall colour jumps from one reading to the next
+        if (colors != null && hadFilm && reactToSound) {
+            var jump = 0f
+            for (c in 0..2) jump += Math.abs(colors.average[c] - previousAverage[c])
+            if (jump > CUT_THRESHOLD) pulse.trigger(CUT_PULSE)
+        }
+        if (colors != null) colors.average.copyInto(previousAverage)
+        hadFilm = colors != null
         filmTarget = colors
+    }
+
+    /** How strong the film's bass is right now (0..1), read each frame while a film plays. */
+    fun setBassLevel(level: Float) {
+        bassLevel = level
     }
 
     /**
@@ -73,7 +105,7 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
      * Safe to call every frame: it does nothing until the model is loaded and at most
      * 30 times a second after that.
      */
-    fun update(entity: Entity?, timeSeconds: Float, spec: ScreenGlow.Spec, picture: ScreenGlow.Picture = spec.nominal) {
+    fun update(entity: Entity?, timeSeconds: Float, spec: ScreenGlow.Spec, pictureOf: () -> ScreenGlow.Picture = { spec.nominal }) {
         if (entity == null) return
         if (timeSeconds - lastUpdateSeconds < MIN_STEP_SECONDS && timeSeconds >= lastUpdateSeconds) return
         val room = bound[entity] ?: bind(entity, timeSeconds) ?: return
@@ -84,7 +116,9 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         // Ease toward the film's colours (or toward black once it is over)
         val ease = 1f - exp(-dt * EASE_PER_SECOND)
         FilmColorSampler.blendInto(filmShown, filmTarget ?: BLACK, ease)
-        followAmount += ((if (filmTarget != null) FOLLOW_AMOUNT else 0f) - followAmount) * ease
+        followAmount += ((if (filmTarget != null && haloGain > 0f) FOLLOW_AMOUNT else 0f) - followAmount) * ease
+        pulse.step(dt)
+        if (reactToSound && filmTarget != null && beat.update(bassLevel, dt)) pulse.trigger(BEAT_PULSE)
 
         val tint = FloatArray(3)
         for (c in room.channels) {
@@ -98,42 +132,74 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         // What the screen is giving off now, to be seen further back in the room a moment later
         val screenLight = filmShown.average.copyOf()
         ScreenGlow.shapeColour(screenLight, spec)
+        val flash = 1f + PULSE_GAIN * pulse.value
+        for (c in 0..2) screenLight[c] *= flash
         history.add(timeSeconds, screenLight)
-        updateGlow(room, timeSeconds, spec, picture)
+        updateGlow(room, timeSeconds, spec, pictureOf)
     }
 
-    /** Redraw the wall glow and the wave a few times a second, and leave them black once the film is over. */
-    private fun updateGlow(room: Bound, timeSeconds: Float, spec: ScreenGlow.Spec, picture: ScreenGlow.Picture) {
+    private fun due(now: Float, last: Float, step: Float) = now - last >= step || now < last
+
+    /** Whether the glow would look different from the last one painted (the film's colours, strength or picture moved). */
+    private fun glowChanged(strength: Float, picture: ScreenGlow.Picture): Boolean {
+        val last = lastPainted ?: return true
+        if (strength != lastPaintedStrength || picture != lastPaintedPicture) return true
+        fun differs(a: FloatArray, b: FloatArray): Boolean {
+            for (i in a.indices) if (Math.abs(a[i] - b[i]) > UNCHANGED_EPSILON) return true
+            return false
+        }
+        return differs(filmShown.top, last.top) || differs(filmShown.left, last.left) ||
+            differs(filmShown.right, last.right) || differs(filmShown.bottom, last.bottom) ||
+            differs(filmShown.average, last.average)
+    }
+
+    /**
+     * Redraw the wave and the wall glow a few times a second (the glow only when it has changed),
+     * and leave them black once the film is over.
+     */
+    private fun updateGlow(room: Bound, timeSeconds: Float, spec: ScreenGlow.Spec, pictureOf: () -> ScreenGlow.Picture) {
         val wave = spec.wave
         val hasWave = wave != null && (room.wallLeft != null || room.wallRight != null || room.ceiling != null)
         if (room.glow == null && room.floor == null && !hasWave) return
-        if (timeSeconds - lastGlowSeconds < GLOW_STEP_SECONDS && timeSeconds >= lastGlowSeconds) return
         val lit = filmTarget != null || filmShown.average.any { it > 0.004f }
         if (lit) lastLitSeconds = timeSeconds
         // The wave goes on a while after the film: the last light still has to reach the back
         val waveBusy = hasWave && timeSeconds - lastLitSeconds < WAVE_TAIL_SECONDS
         if (!lit && glowDrawnBlack && !waveBusy) return
-        lastGlowSeconds = timeSeconds
-        if (wave != null && hasWave) {
-            val walls = LightWave.wallPixels(history, timeSeconds, wave)
+
+        if (wave != null && hasWave && due(timeSeconds, lastWaveSeconds, WAVE_STEP_SECONDS)) {
+            lastWaveSeconds = timeSeconds
+            val walls = LightWave.wallPixels(history, timeSeconds, wave, waveGain)
             room.wallLeft?.let { room.wallLeftTexture = paint(it, walls, wave.columns, wave.wallRows, room.wallLeftTexture) }
             room.wallRight?.let { room.wallRightTexture = paint(it, walls, wave.columns, wave.wallRows, room.wallRightTexture) }
             room.ceiling?.let {
-                room.ceilingTexture = paint(it, LightWave.ceilingPixels(history, timeSeconds, wave),
+                room.ceilingTexture = paint(it, LightWave.ceilingPixels(history, timeSeconds, wave, waveGain),
                     wave.columns, wave.ceilingRows, room.ceilingTexture)
             }
         }
-        val strength = if (lit) spec.strength else 0f
-        room.glow?.let { material ->
-            val pixels = ScreenGlow.pixels(filmShown, strength, spec, MIRROR_GLOW_X, picture)
-            room.glowTexture = paint(material, pixels, spec.textureW, spec.textureH, room.glowTexture)
+
+        if ((room.glow != null || room.floor != null) && due(timeSeconds, lastGlowSeconds, GLOW_STEP_SECONDS)) {
+            lastGlowSeconds = timeSeconds
+            val strength = if (lit) spec.strength * haloGain else 0f
+            val picture = pictureOf()
+            if (glowChanged(strength, picture)) {
+                room.glow?.let { material ->
+                    val m = glowMask?.takeIf { it.spec == spec && it.picture == picture }
+                        ?: ScreenGlow.mask(spec, picture, MIRROR_GLOW_X).also { glowMask = it }
+                    val pixels = ScreenGlow.pixels(filmShown, strength, spec, MIRROR_GLOW_X, picture, m)
+                    room.glowTexture = paint(material, pixels, spec.textureW, spec.textureH, room.glowTexture)
+                }
+                val floor = spec.floor
+                if (floor != null) room.floor?.let { material ->
+                    val pixels = ScreenGlow.floorPixels(filmShown, strength, floor, MIRROR_GLOW_X, picture)
+                    room.floorTexture = paint(material, pixels, floor.textureW, floor.textureH, room.floorTexture)
+                }
+                lastPainted = filmShown.copy()
+                lastPaintedStrength = strength
+                lastPaintedPicture = picture
+            }
+            glowDrawnBlack = !lit
         }
-        val floor = spec.floor
-        if (floor != null) room.floor?.let { material ->
-            val pixels = ScreenGlow.floorPixels(filmShown, strength, floor, MIRROR_GLOW_X, picture)
-            room.floorTexture = paint(material, pixels, floor.textureW, floor.textureH, room.floorTexture)
-        }
-        glowDrawnBlack = !lit
     }
 
     /** Give [material] a texture made of [pixels], and drop the one it had. */
@@ -164,6 +230,8 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         }
         bound.clear()
         history.clear()
+        lastPainted = null
+        glowMask = null
         glowDrawnBlack = false
     }
 
@@ -227,8 +295,16 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         const val WALL_RIGHT_MATERIAL = "Glow_WallR"
         const val CEILING_MATERIAL = "Glow_Ceiling"
         const val WAVE_TAIL_SECONDS = 4f
+        // A cut is a jump of the picture's overall colour this big (the three channels added up)
+        const val CUT_THRESHOLD = 0.45f
+        const val CUT_PULSE = 1f
+        const val BEAT_PULSE = 0.7f
+        // At the top of a flash the wave carries this much more light
+        const val PULSE_GAIN = 0.9f
         const val MIN_STEP_SECONDS = 1f / 30f
-        const val GLOW_STEP_SECONDS = 0.05f
+        const val GLOW_STEP_SECONDS = 0.066f   // about 15 times a second
+        const val WAVE_STEP_SECONDS = 0.1f      // the wave moves slowly: 10 times a second is smooth
+        const val UNCHANGED_EPSILON = 0.003f
         const val EASE_PER_SECOND = 8f
         const val FOLLOW_AMOUNT = 0.8f
         // Whether the model's x axis runs the other way from the picture's left and right

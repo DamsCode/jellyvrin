@@ -78,6 +78,8 @@ fun BrowsePanel(
     enlargeNarrowVideo: Boolean = true,
     onEnlargeNarrowVideoToggled: (Boolean) -> Unit = {},
     onScreenCurvedToggled: (Boolean) -> Unit = {},
+    lightOptions: LightOptions = LightOptions(),
+    onLightOptionsChanged: (LightOptions) -> Unit = {},
     onResetPanelPosition: () -> Unit = {},
     onMovePanel: (dxFraction: Float, dyFraction: Float) -> Unit = { _, _ -> },
 ) {
@@ -112,6 +114,8 @@ fun BrowsePanel(
                 enlargeNarrowVideo = enlargeNarrowVideo,
                 onEnlargeNarrowVideoToggled = onEnlargeNarrowVideoToggled,
                 onScreenCurvedToggled = onScreenCurvedToggled,
+                lightOptions = lightOptions,
+                onLightOptionsChanged = onLightOptionsChanged,
             )
 
             Spacer(modifier = Modifier.height(18.dp))

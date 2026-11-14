@@ -100,6 +100,8 @@ class JellyQuestActivity : AppSystemActivity() {
     private const val KEY_SCREEN_CURVED = "screen_curved"
     // How much of the pointer's offset a dragged panel covers per step
     private const val PANEL_DRAG_GAIN = 0.6f
+    // How long a film stays paused before the house lights come up
+    private const val PAUSE_LIGHTS_DELAY_MS = 2_500L
     private const val KEY_THEATER = "theater"
     private const val KEY_SEAT_DISTANCE = "seat_distance"
     private const val RESUME_PREFS = "resume_after_restart"
@@ -170,6 +172,10 @@ class JellyQuestActivity : AppSystemActivity() {
   val spatialAudioEnabled = mutableStateOf(true)
   val roomAcousticsEnabled = mutableStateOf(true)
 
+  // The room's lights (see LightOptions), kept across launches
+  private lateinit var lightSettings: LightSettings
+  val lightOptions = mutableStateOf(LightOptions())
+
   // Current video dimensions for aspect-ratio fitting. Updated when ExoPlayer
   // reports a new video size; triggers screen respawn so the panel reshapes.
   private var videoWidth: Int = 0
@@ -214,6 +220,9 @@ class JellyQuestActivity : AppSystemActivity() {
 
     // Audio settings
     audioSettings = AudioSettings(getSharedPreferences("audio_settings", MODE_PRIVATE))
+    lightSettings = LightSettings(getSharedPreferences("light_settings", MODE_PRIVATE))
+    lightOptions.value = lightSettings.options
+    applyLightOptions()
     spatialAudioEnabled.value = audioSettings.spatialAudioEnabled
     roomAcousticsEnabled.value = audioSettings.roomAcousticsEnabled
     screenCurved.value =
@@ -224,6 +233,11 @@ class JellyQuestActivity : AppSystemActivity() {
 
     // Wire spatial audio and room acoustics to ExoPlayer's audio session
     exoPlayerSource.onPlayerReady = { wireSpatialAudio() }
+
+    // The house lights follow the film's play / pause
+    activityScope.launch {
+      exoPlayerSource.connectionState.collect { state -> onPlayStateChanged(state) }
+    }
 
     // Reshape screen panel when video dimensions change (aspect-ratio masking)
     activityScope.launch {
@@ -806,6 +820,58 @@ class JellyQuestActivity : AppSystemActivity() {
   }
 
 
+  /** Whether the room is lit as it is between films; false while the dimmed version shows. */
+  private var houseLightsOn = true
+
+  /** The user's light options, handed to the lights; also settles the house lights on a pause. */
+  private fun applyLightOptions() {
+    val options = lightOptions.value
+    roomLights.haloGain = options.haloGain
+    roomLights.waveGain = options.waveGain
+    roomLights.reactToSound = options.reactToSound
+    // Turned off while paused: bring the room back to its film lighting; turned on: re-evaluate
+    if (!options.pauseLights && filmActive) setHouseLights(on = false)
+    else onPlayStateChanged(exoPlayerSource.connectionState.value)
+  }
+
+  private var pauseLightsJob: Job? = null
+
+  /** The house lights come back a moment after the film is paused, and go down again when it plays. */
+  private fun onPlayStateChanged(state: com.quest.jellyquest.streaming.ConnectionState) {
+    pauseLightsJob?.cancel()
+    if (!filmActive || !lightOptions.value.pauseLights) return
+    when (state) {
+      com.quest.jellyquest.streaming.ConnectionState.PAUSED ->
+        pauseLightsJob = activityScope.launch {
+          delay(PAUSE_LIGHTS_DELAY_MS)
+          if (filmActive) setHouseLights(on = true)
+        }
+      com.quest.jellyquest.streaming.ConnectionState.PLAYING -> setHouseLights(on = false)
+      else -> {}
+    }
+  }
+
+  // What the room's lights cost each frame, logged every ten seconds in debug builds
+  private var lightsCostNs = 0L
+  private var lightsCostMaxNs = 0L
+  private var lightsCostFrames = 0
+  private var lightsCostSince = 0L
+  private var lightsBassMax = 0f
+
+  private fun logLightsCost(ns: Long) {
+    lightsCostNs += ns
+    if (ns > lightsCostMaxNs) lightsCostMaxNs = ns
+    lightsCostFrames++
+    val now = android.os.SystemClock.elapsedRealtime()
+    if (lightsCostSince == 0L) lightsCostSince = now
+    if (now - lightsCostSince >= 10_000L && lightsCostFrames > 0) {
+      Log.i(TAG, "Room lights: ${"%.2f".format(lightsCostNs / 1e6 / lightsCostFrames)} ms per frame on average, " +
+          "${"%.2f".format(lightsCostMaxNs / 1e6)} ms at worst, $lightsCostFrames frames in ${(now - lightsCostSince) / 1000} s; " +
+          "bass peaked at ${"%.2f".format(lightsBassMax)}")
+      lightsCostNs = 0; lightsCostMaxNs = 0; lightsCostFrames = 0; lightsCostSince = now; lightsBassMax = 0f
+    }
+  }
+
   /** The animated lights (neon, blades, indicators) of the room being shown. */
   private val roomLights = RoomLights {
     try {
@@ -817,10 +883,17 @@ class JellyQuestActivity : AppSystemActivity() {
 
   /** Every frame: let the room's lights play. Only the version of the room that is showing. */
   private fun updateRoomLights() {
-    val shown = if (filmActive && movieModelEntity != null) movieModelEntity else environmentModelEntity
+    val started = System.nanoTime()
+    // The lights of whichever version of the room is showing: the dimmed one unless the house lights are up
+    val shown = if (!houseLightsOn && movieModelEntity != null) movieModelEntity else environmentModelEntity
     val seconds = (android.os.SystemClock.elapsedRealtime() % 3_600_000L) / 1000f
     val spec = currentExperience()?.glow ?: ScreenGlow.NIGHT_CITY
-    roomLights.update(shown, seconds, spec, filmPicture(spec))
+    if (filmActive) roomLights.setBassLevel(exoPlayerSource.bassMeter.level)
+    roomLights.update(shown, seconds, spec) { filmPicture(spec) }
+    if (BuildConfig.DEBUG) {
+      lightsBassMax = maxOf(lightsBassMax, exoPlayerSource.bassMeter.level)
+      logLightsCost(System.nanoTime() - started)
+    }
   }
 
   /** Where the film's picture is on the wall, so the glow starts from its real edge. */
@@ -861,6 +934,7 @@ class JellyQuestActivity : AppSystemActivity() {
   /** House lights: swap the lit room for its dimmed twin while a film plays. */
   private fun setHouseLights(on: Boolean) {
     val movie = movieModelEntity ?: return // this room has no dimmed version
+    houseLightsOn = on
     environmentModelEntity?.setComponent(Visible(on))
     movie.setComponent(Visible(!on))
   }
@@ -1105,6 +1179,7 @@ class JellyQuestActivity : AppSystemActivity() {
             Visible(filmActive),
         ))
         environmentModelEntity?.setComponent(Visible(!filmActive))
+        houseLightsOn = !filmActive
       }
       if (experience?.flyingTraffic == true) spawnTraffic()
       Log.i(TAG, "GLB environment loaded: $asset pos=${glbPose.t} rot=${glbPose.q}")
@@ -1583,6 +1658,12 @@ class JellyQuestActivity : AppSystemActivity() {
                       enlargeNarrowVideo = enlargeNarrowVideo.value,
                       onEnlargeNarrowVideoToggled = { enabled -> setEnlargeNarrowVideo(enabled) },
                       onScreenCurvedToggled = { curved -> setScreenCurved(curved) },
+                      lightOptions = lightOptions.value,
+                      onLightOptionsChanged = { options ->
+                        lightOptions.value = options
+                        lightSettings.options = options
+                        applyLightOptions()
+                      },
                       roomAcousticsEnabled = roomAcousticsEnabled.value,
                       onRoomAcousticsToggled = { enabled ->
                         roomAcousticsEnabled.value = enabled

@@ -86,9 +86,9 @@ object LightWave {
     )
 
     /** The colour on the panel at [y] metres from the screen, at [now]. */
-    private fun lightAt(history: ColourHistory, now: Float, y: Float, spec: Spec, out: FloatArray) {
+    private fun lightAt(history: ColourHistory, now: Float, y: Float, spec: Spec, gain: Float, out: FloatArray) {
         history.at(now - y / spec.speedMps, out)
-        var k = spec.strength * exp(-y / spec.reachM)
+        var k = spec.strength * gain * exp(-y / spec.reachM)
         if (spec.fadeInM > 0f) {
             val t = ((y - spec.y0) / spec.fadeInM).coerceIn(0f, 1f)
             k *= t * t * (3f - 2f * t)
@@ -101,14 +101,14 @@ object LightWave {
      * Columns run from the screen to the back of the room. The light is stronger toward
      * the top of the wall, where the cove is, and softer toward the wainscot.
      */
-    fun wallPixels(history: ColourHistory, now: Float, spec: Spec): IntArray {
+    fun wallPixels(history: ColourHistory, now: Float, spec: Spec, gain: Float = 1f): IntArray {
         val w = spec.columns
         val h = spec.wallRows
         val out = IntArray(w * h)
         val rgb = FloatArray(3)
         for (col in 0 until w) {
             val y = spec.y0 + (col + 0.5f) / w * (spec.y1 - spec.y0)
-            lightAt(history, now, y, spec, rgb)
+            lightAt(history, now, y, spec, gain, rgb)
             for (row in 0 until h) {
                 // row 0 is the top of the wall
                 val height = 1f - (row + 0.5f) / h
@@ -123,14 +123,14 @@ object LightWave {
      * The ceiling's picture, [Spec.columns] x [Spec.ceilingRows]: columns run from the screen to
      * the back, rows across the room. The colour is the same across.
      */
-    fun ceilingPixels(history: ColourHistory, now: Float, spec: Spec): IntArray {
+    fun ceilingPixels(history: ColourHistory, now: Float, spec: Spec, gain: Float = 1f): IntArray {
         val w = spec.columns
         val h = spec.ceilingRows
         val out = IntArray(w * h)
         val rgb = FloatArray(3)
         for (col in 0 until w) {
             val y = spec.y0 + (col + 0.5f) / w * (spec.y1 - spec.y0)
-            lightAt(history, now, y, spec, rgb)
+            lightAt(history, now, y, spec, gain, rgb)
             val pixel = argb(rgb[0] * 0.8f, rgb[1] * 0.8f, rgb[2] * 0.8f)
             for (row in 0 until h) out[row * w + col] = pixel
         }
@@ -140,5 +140,60 @@ object LightWave {
     private fun argb(r: Float, g: Float, b: Float): Int {
         fun byte(v: Float) = (v.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
         return (0xFF shl 24) or (byte(r) shl 16) or (byte(g) shl 8) or byte(b)
+    }
+}
+
+/**
+ * Notices a beat in a level that is read all the time (the bass of the sound): the moments
+ * when it jumps well above what it has been lately. After a beat it waits a moment before
+ * it can call another.
+ */
+class BeatDetector(
+    /** How far above its recent average the level must jump, as a multiple of it. */
+    private val sensitivity: Float = 1.6f,
+    /** A level below this is silence, however it compares with the average. */
+    private val minLevel: Float = 0.02f,
+    private val refractorySeconds: Float = 0.18f,
+    /** Seconds over which the average follows the level. */
+    private val averagingSeconds: Float = 1.5f,
+) {
+    private var average = 0f
+    private var cooldown = 0f
+    private var started = false
+
+    /** Feed the latest [level] and the [dt] seconds since the last one; true on a beat. */
+    fun update(level: Float, dt: Float): Boolean {
+        if (!started) {
+            // The first reading is the starting point, not a jump away from silence
+            started = true
+            average = level
+            return false
+        }
+        cooldown -= dt
+        val beat = cooldown <= 0f && level > minLevel && level > average * sensitivity
+        if (beat) cooldown = refractorySeconds
+        average += (level - average) * (1f - exp(-dt / averagingSeconds))
+        return beat
+    }
+
+    fun reset() {
+        average = 0f
+        cooldown = 0f
+        started = false
+    }
+}
+
+/** A flash that dies away: set it to its height on an event, then let it fall. */
+class PulseEnvelope(private val decaySeconds: Float = 0.22f) {
+    var value = 0f
+        private set
+
+    fun trigger(height: Float) {
+        if (height > value) value = height
+    }
+
+    fun step(dt: Float) {
+        value *= exp(-dt / decaySeconds)
+        if (value < 0.003f) value = 0f
     }
 }

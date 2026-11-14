@@ -109,18 +109,18 @@ object ScreenGlow {
      * picture right against the screen). [mirrorX] flips left and right, for a model whose
      * x axis runs the other way.
      */
-    fun pixels(
-        colors: EdgeColors,
-        strength: Float,
-        spec: Spec = NIGHT_CITY,
-        mirrorX: Boolean = false,
-        picture: Picture = spec.nominal,
-    ): IntArray {
+    /**
+     * How much of the picture's light each pixel of the wall glow gets: the fall-off with the
+     * distance from the picture and the fade at the panel's borders, 0 where a panel in front
+     * of the picture is cut out. It depends only on where the picture is, so it can be worked
+     * out once and used for every picture painted until the picture moves.
+     */
+    class Mask(val spec: Spec, val picture: Picture, val mirrorX: Boolean, val weights: FloatArray)
+
+    fun mask(spec: Spec, picture: Picture, mirrorX: Boolean): Mask {
         val w = spec.textureW
         val h = spec.textureH
-        val out = IntArray(w * h)
-        val smoothed = if (spec.edgeBlur > 0f) colors.blurred(spec.edgeBlur) else colors
-        val rgb = FloatArray(3)
+        val weights = FloatArray(w * h)
         for (row in 0 until h) {
             val z = spec.z1 - (row + 0.5f) / h * (spec.z1 - spec.z0)
             for (col in 0 until w) {
@@ -128,14 +128,58 @@ object ScreenGlow {
                 if (mirrorX) x = -x
                 val dx = max(abs(x) - picture.halfW, 0f)
                 val dz = max(abs(z - picture.centreZ) - picture.halfH, 0f)
-                if (spec.holeInPicture && dx == 0f && dz == 0f) {
+                if (spec.holeInPicture && dx == 0f && dz == 0f) continue
+                weights[row * w + col] = falloff(hypot(dx, dz) / spec.reachM, spec.falloffPower) *
+                    edgeWindow(x, z, spec)
+            }
+        }
+        return Mask(spec, picture, mirrorX, weights)
+    }
+
+    /** [colors] with the spec's colour shaping applied to every colour of every edge. */
+    internal fun shapedColors(colors: EdgeColors, spec: Spec): EdgeColors {
+        val smoothed = if (spec.edgeBlur > 0f) colors.blurred(spec.edgeBlur) else colors
+        val shaped = smoothed.copy()
+        val rgb = FloatArray(3)
+        fun shape(values: FloatArray) {
+            for (i in 0 until values.size / 3) {
+                rgb[0] = values[i * 3]; rgb[1] = values[i * 3 + 1]; rgb[2] = values[i * 3 + 2]
+                shapeColour(rgb, spec)
+                values[i * 3] = rgb[0]; values[i * 3 + 1] = rgb[1]; values[i * 3 + 2] = rgb[2]
+            }
+        }
+        shape(shaped.top); shape(shaped.left); shape(shaped.right); shape(shaped.bottom)
+        shape(shaped.average)
+        return shaped
+    }
+
+    fun pixels(
+        colors: EdgeColors,
+        strength: Float,
+        spec: Spec = NIGHT_CITY,
+        mirrorX: Boolean = false,
+        picture: Picture = spec.nominal,
+        mask: Mask? = null,
+    ): IntArray {
+        val w = spec.textureW
+        val h = spec.textureH
+        val out = IntArray(w * h)
+        val usable = mask?.takeIf { it.spec == spec && it.picture == picture && it.mirrorX == mirrorX }
+            ?: mask(spec, picture, mirrorX)
+        val shaped = shapedColors(colors, spec)
+        val rgb = FloatArray(3)
+        for (row in 0 until h) {
+            val z = spec.z1 - (row + 0.5f) / h * (spec.z1 - spec.z0)
+            for (col in 0 until w) {
+                val weight = usable.weights[row * w + col]
+                if (weight <= 0f) {
                     out[row * w + col] = argb(0f, 0f, 0f)
                     continue
                 }
-                colourAt(smoothed, x, z, rgb, picture)
-                shapeColour(rgb, spec)
-                val k = strength * falloff(hypot(dx, dz) / spec.reachM, spec.falloffPower) *
-                    edgeWindow(x, z, spec)
+                var x = spec.x0 + (col + 0.5f) / w * (spec.x1 - spec.x0)
+                if (mirrorX) x = -x
+                colourAt(shaped, x, z, rgb, picture)
+                val k = strength * weight
                 out[row * w + col] = argb(rgb[0] * k, rgb[1] * k, rgb[2] * k)
             }
         }
