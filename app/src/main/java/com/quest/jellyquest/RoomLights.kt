@@ -49,9 +49,6 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
     private var followAmount = 0f
     private var glowDrawnBlack = false
 
-    /** Debug only: show every light in this colour instead of playing its pattern (null = play). */
-    var fixedColour: Color? = null
-
     /** The colours along the film's edges (about four times a second), or null when no film plays. */
     fun setFilmColors(colors: EdgeColors?) {
         filmTarget = colors
@@ -75,13 +72,8 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         FilmColorSampler.blendInto(filmShown, filmTarget ?: BLACK, ease)
         followAmount += ((if (filmTarget != null) FOLLOW_AMOUNT else 0f) - followAmount) * ease
 
-        val fixed = fixedColour
         val tint = FloatArray(3)
         for (c in room.channels) {
-            if (fixed != null) {
-                c.texture.clear(fixed.red(), fixed.green(), fixed.blue(), 1f)
-                continue
-            }
             val k = LightPatterns.brightness(c.spec.pattern, timeSeconds, c.spec.index)
             tint[0] = c.spec.r; tint[1] = c.spec.g; tint[2] = c.spec.b
             if (c.followsFilm && followAmount > 0.001f) {

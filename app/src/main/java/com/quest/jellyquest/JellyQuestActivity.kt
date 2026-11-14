@@ -395,25 +395,6 @@ class JellyQuestActivity : AppSystemActivity() {
               }
             }
           }
-          // adb shell am broadcast ... --es cmd lights --ef r 0 --ef g 1 --ef b 0  (omit r/g/b to play the patterns)
-          "lights" -> {
-            roomLights.fixedColour = if (intent.hasExtra("r")) android.graphics.Color.valueOf(
-                intent.getFloatExtra("r", 0f), intent.getFloatExtra("g", 0f), intent.getFloatExtra("b", 0f), 1f) else null
-            Log.i(TAG, "DEBUG lights fixed colour = ${roomLights.fixedColour}")
-          }
-          // Paint the wall glow without a film: left red, top green, right blue (mode test) or clear it (mode off)
-          "glow" -> {
-            debugDimmed = intent.getStringExtra("mode") == "test"
-            setHouseLights(on = !debugDimmed)
-            roomLights.setFilmColors(if (intent.getStringExtra("mode") == "test") {
-              EdgeColors(
-                  top = FloatArray(FilmColorSampler.TOP_SEGMENTS * 3) { if (it % 3 == 1) 1f else 0f },
-                  left = FloatArray(FilmColorSampler.SIDE_SEGMENTS * 3) { if (it % 3 == 0) 1f else 0f },
-                  right = FloatArray(FilmColorSampler.SIDE_SEGMENTS * 3) { if (it % 3 == 2) 1f else 0f },
-                  average = floatArrayOf(0.8f, 0.8f, 0.8f),
-              )
-            } else null)
-          }
           else -> Log.w(TAG, "DEBUG: unknown cmd")
         }
       }
@@ -824,8 +805,6 @@ class JellyQuestActivity : AppSystemActivity() {
     trafficCars = emptyList()
   }
 
-  /** Debug only: the room is shown dimmed without a film (adb "glow" command). */
-  private var debugDimmed = false
 
   /** The animated lights (neon, blades, indicators) of the room being shown. */
   private val roomLights = RoomLights {
@@ -838,7 +817,7 @@ class JellyQuestActivity : AppSystemActivity() {
 
   /** Every frame: let the room's lights play. Only the version of the room that is showing. */
   private fun updateRoomLights() {
-    val shown = if ((filmActive || debugDimmed) && movieModelEntity != null) movieModelEntity else environmentModelEntity
+    val shown = if (filmActive && movieModelEntity != null) movieModelEntity else environmentModelEntity
     val seconds = (android.os.SystemClock.elapsedRealtime() % 3_600_000L) / 1000f
     val spec = currentExperience()?.glow ?: ScreenGlow.NIGHT_CITY
     roomLights.update(shown, seconds, spec, filmPicture(spec))
