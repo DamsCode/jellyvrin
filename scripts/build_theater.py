@@ -1201,7 +1201,7 @@ def build_floor_glow_panel():
 # side walls and one under the ceiling, each painted by the app with the screen's colour as it was
 # when the wave left the screen, so a new colour sweeps from the front to the back.
 WAVE_Y0, WAVE_Y1 = 2.0, DEPTH
-WAVE_WALL_X = HALF_W - 0.35       # in front of the pilasters and the sconces
+WAVE_WALL_X = HALF_W - 0.5        # in front of the pilasters, the sconces and the speakers (0.26 m deep)
 WAVE_CEIL_Z = CEIL - 0.03
 
 

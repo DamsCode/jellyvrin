@@ -935,6 +935,7 @@ class JellyQuestActivity : AppSystemActivity() {
   private fun setHouseLights(on: Boolean) {
     val movie = movieModelEntity ?: return // this room has no dimmed version
     houseLightsOn = on
+    roomLights.houseLightsUp = on
     environmentModelEntity?.setComponent(Visible(on))
     movie.setComponent(Visible(!on))
   }
@@ -1180,6 +1181,7 @@ class JellyQuestActivity : AppSystemActivity() {
         ))
         environmentModelEntity?.setComponent(Visible(!filmActive))
         houseLightsOn = !filmActive
+        roomLights.houseLightsUp = !filmActive
       }
       if (experience?.flyingTraffic == true) spawnTraffic()
       Log.i(TAG, "GLB environment loaded: $asset pos=${glbPose.t} rot=${glbPose.q}")

@@ -75,6 +75,8 @@ object LightWave {
         val strength: Float,
         /** The wave builds up over this many metres from the front, so it does not add to the glow beside the screen. */
         val fadeInM: Float = 0f,
+        /** 0..1: how far the wave's colours are pulled toward grey, so that it tints the room instead of flooding it. */
+        val softness: Float = 0f,
         val columns: Int = 64,
         val wallRows: Int = 8,
         val ceilingRows: Int = 16,
@@ -82,7 +84,8 @@ object LightWave {
 
     /** scripts/build_theater.py: WAVE_Y0 and WAVE_Y1. */
     val MULTIPLEX = Spec(
-        y0 = 2.0f, y1 = 30.0f, speedMps = 16f, reachM = 25f, strength = 0.9f, fadeInM = 10f,
+        y0 = 2.0f, y1 = 30.0f, speedMps = 24f, reachM = 25f, strength = 0.45f, fadeInM = 10f,
+        softness = 0.25f,
     )
 
     /** The colour on the panel at [y] metres from the screen, at [now]. */
@@ -94,6 +97,10 @@ object LightWave {
             k *= t * t * (3f - 2f * t)
         }
         for (c in 0..2) out[c] *= k
+        if (spec.softness > 0f) {
+            val luma = 0.2126f * out[0] + 0.7152f * out[1] + 0.0722f * out[2]
+            for (c in 0..2) out[c] = out[c] + (luma - out[c]) * spec.softness
+        }
     }
 
     /**

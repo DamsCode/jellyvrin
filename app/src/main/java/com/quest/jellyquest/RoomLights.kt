@@ -71,6 +71,9 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
     var waveGain = 1f
     var reactToSound = true
 
+    /** The house lights are up (the film is paused): the lights are back to their own colours. */
+    var houseLightsUp = false
+
     // Flashes the wave carries out: a cut of the picture, a beat of the bass
     private val pulse = PulseEnvelope()
     private val beat = BeatDetector()
@@ -116,9 +119,12 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         // Ease toward the film's colours (or toward black once it is over)
         val ease = 1f - exp(-dt * EASE_PER_SECOND)
         FilmColorSampler.blendInto(filmShown, filmTarget ?: BLACK, ease)
-        followAmount += ((if (filmTarget != null && haloGain > 0f) FOLLOW_AMOUNT else 0f) - followAmount) * ease
+        // The lights follow the film only while it is being shown: with the house lights up (a pause)
+        // they go back to their own colours
+        val following = filmTarget != null && haloGain > 0f && !houseLightsUp
+        followAmount += ((if (following) FOLLOW_AMOUNT else 0f) - followAmount) * ease
         pulse.step(dt)
-        if (reactToSound && filmTarget != null && beat.update(bassLevel, dt)) pulse.trigger(BEAT_PULSE)
+        if (reactToSound && filmTarget != null && !houseLightsUp && beat.update(bassLevel, dt)) pulse.trigger(BEAT_PULSE)
 
         val tint = FloatArray(3)
         for (c in room.channels) {
