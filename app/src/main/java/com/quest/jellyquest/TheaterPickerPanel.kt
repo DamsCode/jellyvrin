@@ -113,7 +113,7 @@ fun TheaterPickerContent(
             onChange = { onLightOptionsChanged(lightOptions.copy(pauseLights = it)) },
         )
         Spacer(modifier = Modifier.height(10.dp))
-        Text(text = "Menus and controllers", style = Neon.Body)
+        Text(text = "Menus", style = Neon.Body)
         Text(text = "How much they are darkened", style = Neon.Hint)
         Spacer(modifier = Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

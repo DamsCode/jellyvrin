@@ -9,7 +9,7 @@ enum class LightIntensity(val label: String, val scale: Float) {
     STRONG("Strong", 1.4f),
 }
 
-/** How much the menus, the player and the controllers are darkened: they are bright against a dark room. */
+/** How much the menus, the player and the web page are darkened: they are bright against a dark room. */
 enum class MenuBrightness(val label: String, val dim: Float) {
     FULL("Full", 0f),
     SOFT("Soft", 0.30f),
