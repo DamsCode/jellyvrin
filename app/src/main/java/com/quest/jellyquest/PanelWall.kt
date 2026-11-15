@@ -38,7 +38,7 @@ object PanelWall {
     /** scripts/build_panorama.py: PANEL_*; the room "Panorama". */
     val PANORAMA = Spec(
         panels = 7, firstYM = 3.2f, pitchM = 3.4f, widthM = 2.3f, z0 = 2.2f, z1 = 7.2f,
-        speedMps = 24f, reachM = 60f, strength = 1.4f,
+        speedMps = 24f, reachM = 60f, strength = 1.0f,
     )
 
     /**
