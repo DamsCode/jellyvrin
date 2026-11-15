@@ -91,6 +91,7 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
     private var lastLitSeconds = -100f
 
     /** The picture's side edges over the last seconds, which the side screens read back with a delay. */
+    private val seatShown = FloatArray(3)
     private val panelHistory = PanelWall.newHistory()
     private var lastPanelHistorySeconds = -100f
 
@@ -155,9 +156,15 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         for (c in 0..2) screenLight[c] *= flash
         history.add(timeSeconds, screenLight)
         room.seatRim?.let { rim ->
+            // The seats take the picture's overall colour, slowly and without the flashes of the beat and the cuts:
+            // hundreds of rims flickering together read as a shimmer
+            val target = filmShown.average.copyOf()
+            ScreenGlow.shapeColour(target, spec)
+            val follow = 1f - exp(-dt * SEAT_EASE_PER_SECOND)
+            for (c in 0..2) seatShown[c] += (target[c] - seatShown[c]) * follow
             val gain = SEAT_GLOW * haloGain
-            rim.clear(SEAT_BASE[0] + screenLight[0] * gain, SEAT_BASE[1] + screenLight[1] * gain,
-                SEAT_BASE[2] + screenLight[2] * gain, 1f)
+            rim.clear(SEAT_BASE[0] + seatShown[0] * gain, SEAT_BASE[1] + seatShown[1] * gain,
+                SEAT_BASE[2] + seatShown[2] * gain, 1f)
         }
         if (spec.panels != null && due(timeSeconds, lastPanelHistorySeconds, PANEL_HISTORY_STEP_SECONDS)) {
             lastPanelHistorySeconds = timeSeconds
@@ -363,6 +370,7 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         bound.clear()
         history.clear()
         panelHistory.clear()
+        seatShown.fill(0f)
         jobs.forEach { it.last = -100f; it.blackDone = false }
         wallPainted.colors = null
         smallPainted.colors = null
@@ -459,7 +467,8 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         const val FRAME_BUDGET_NS = 2_500_000L
         // The rims of the Panorama's seats: nearly black, and lit by the film's overall colour
         const val SEAT_RIM_MATERIAL = "Seat_Rim"
-        const val SEAT_GLOW = 0.07f
+        const val SEAT_EASE_PER_SECOND = 1.5f
+        const val SEAT_GLOW = 0.045f
         val SEAT_BASE = floatArrayOf(0.004f, 0.007f, 0.02f)
         // The wave's panels (scripts/build_theater.py)
         const val WALL_LEFT_MATERIAL = "Glow_WallL"
