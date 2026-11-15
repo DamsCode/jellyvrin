@@ -48,8 +48,8 @@ class EdgeColors(
  * strips into segments, and smooths over time.
  */
 object FilmColorSampler {
-    const val TOP_SEGMENTS = 16
-    const val SIDE_SEGMENTS = 8
+    const val TOP_SEGMENTS = 128
+    const val SIDE_SEGMENTS = 64
 
     // A row/column darker than this on average counts as a letterbox bar.
     private const val BAR_THRESHOLD = 0.035f
@@ -188,9 +188,9 @@ class FilmWatcher(
 ) {
     companion object {
         private const val TAG = "VirtualMonitor"
-        private const val SAMPLE_W = 32
-        private const val SAMPLE_H = 18
-        private const val INTERVAL_MS = 250L
+        private const val SAMPLE_W = 256
+        private const val SAMPLE_H = 144
+        private const val INTERVAL_MS = 125L
         private const val SLOW_DOWN_AFTER = 20
         private const val SLOW_INTERVAL_MS = 1000L
     }

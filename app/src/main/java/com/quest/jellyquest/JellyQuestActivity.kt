@@ -867,7 +867,7 @@ class JellyQuestActivity : AppSystemActivity() {
     if (now - lightsCostSince >= 10_000L && lightsCostFrames > 0) {
       Log.i(TAG, "Room lights: ${"%.2f".format(lightsCostNs / 1e6 / lightsCostFrames)} ms per frame on average, " +
           "${"%.2f".format(lightsCostMaxNs / 1e6)} ms at worst, $lightsCostFrames frames in ${(now - lightsCostSince) / 1000} s; " +
-          "bass peaked at ${"%.2f".format(lightsBassMax)}")
+          "bass peaked at ${"%.2f".format(lightsBassMax)}; repaints: ${roomLights.costReport()}")
       lightsCostNs = 0; lightsCostMaxNs = 0; lightsCostFrames = 0; lightsCostSince = now; lightsBassMax = 0f
     }
   }

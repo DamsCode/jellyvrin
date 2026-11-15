@@ -65,6 +65,8 @@ object ScreenGlow {
         val wave: LightWave.Spec? = null,
         /** Smooths the picture-edge colours along each edge, this many segments: blotches become gradients. */
         val edgeBlur: Float = 0f,
+        /** Screens along the side walls that carry on the picture, if the room has them (see PanelWall). */
+        val panels: PanelWall.Spec? = null,
     )
 
     /**
@@ -127,7 +129,7 @@ object ScreenGlow {
     /** scripts/build_capsule.py: GLOW_*; the screen of TheaterExperiences.kt "Night City Capsule". */
     val NIGHT_CITY = Spec(
         x0 = -3.4f, x1 = 3.4f, z0 = 0.15f, z1 = 3.0f,
-        reachM = 0.7f, holeInPicture = false, textureW = 64, textureH = 28,
+        reachM = 0.7f, holeInPicture = false, textureW = 64, textureH = 28, edgeBlur = 2.1f,
         nominal = Picture(halfW = 1.8f, halfH = 1.0125f, centreZ = 0.75f + 1.0125f),
     )
 
@@ -138,24 +140,39 @@ object ScreenGlow {
      */
     val MULTIPLEX = Spec(
         x0 = -8.9f, x1 = 8.9f, z0 = 0.1f, z1 = 9.95f,
-        reachM = 1.3f, holeInPicture = false, textureW = 128, textureH = 64,
+        reachM = 1.3f, holeInPicture = false, textureW = 256, textureH = 128,
         // halfW is the picture's half-width seen from the front: 21 * sin(7 / 21), the arc of the curved screen
         nominal = Picture(halfW = 6.877f, halfH = 2.93f, centreZ = 1.15f + 2.93f),
         floor = FloorPanel(x0 = -7.4f, x1 = 7.4f, y0 = 0.05f, y1 = 1.25f,
-            textureW = 64, textureH = 16, reachM = 1.1f, strength = 0.9f),
+            textureW = 512, textureH = 128, reachM = 1.1f, strength = 0.9f),
         // The wall glow goes up to the ceiling and carries on there: a picture that fills the wall leaves
         // no wall above it, only the ceiling to catch its light
         ceiling = CeilingPanel(x0 = -8.9f, x1 = 8.9f, y0 = 0.05f, y1 = 9.0f, z = 9.97f,
-            textureW = 64, textureH = 24, reachM = 3.5f, liftReachM = 3.0f, strength = 1.5f, farFadeM = 5f),
+            textureW = 512, textureH = 192, reachM = 3.5f, liftReachM = 3.0f, strength = 1.5f, farFadeM = 5f),
         // The cove fascia (9.25-9.45 m, standing 0.62 m out) hides the wall glow from the seats: a sheet
         // of light in front of it keeps the band above the picture from going black
-        top = TopBand(x0 = -8.9f, x1 = 8.9f, z0 = 9.05f, z1 = 9.98f, textureW = 64, textureH = 8,
+        top = TopBand(x0 = -8.9f, x1 = 8.9f, z0 = 9.05f, z1 = 9.98f, textureW = 512, textureH = 64,
             reachM = 0.9f, strength = 0.9f),
         fadeTop = false,
         // A wide picture fills the screen and leaves only a ring of wall to light: a bright band
         // that ends cleanly reads better there than a long haze
         strength = 1.15f, falloffPower = 1.5f, edgeFadeM = 1.2f, contrast = 1.5f,
-        whiteRemoval = 0.45f, saturation = 1.15f, edgeBlur = 0.8f, wave = LightWave.MULTIPLEX,
+        whiteRemoval = 0.45f, saturation = 1.15f, edgeBlur = 6.7f, wave = LightWave.MULTIPLEX,
+    )
+
+    /**
+     * scripts/build_panorama.py: the screen of "Panorama" is the Multiplex's, but the room has no wall
+     * glow, only screens along its side walls: the colour treatment here is theirs.
+     */
+    val PANORAMA = Spec(
+        x0 = -8.9f, x1 = 8.9f, z0 = 0.1f, z1 = 9.95f,
+        reachM = 1.3f, holeInPicture = false, textureW = 8, textureH = 8,
+        nominal = MULTIPLEX.nominal,
+        contrast = 1.15f, whiteRemoval = 0.15f, saturation = 1.3f, edgeBlur = 6.7f,
+        panels = PanelWall.PANORAMA,
+        // The walls and ceiling take the screen's colour, and the stage reflects it
+        wave = LightWave.PANORAMA,
+        floor = MULTIPLEX.floor,
     )
 
     /**
@@ -234,7 +251,7 @@ object ScreenGlow {
                 if (mirrorX) x = -x
                 colourAt(shaped, x, z, rgb, picture)
                 val k = strength * weight
-                out[row * w + col] = argb(rgb[0] * k, rgb[1] * k, rgb[2] * k)
+                out[row * w + col] = argb(rgb[0] * k, rgb[1] * k, rgb[2] * k, row * w + col)
             }
         }
         return out
@@ -267,7 +284,7 @@ object ScreenGlow {
                 segmentColour(colors.bottom, FilmColorSampler.TOP_SEGMENTS, across, rgb)
                 val aside = max(abs(x) - picture.halfW, 0f)
                 val k = strength * floor.strength * depth * exp(-aside / 0.5f)
-                out[row * w + col] = argb(rgb[0] * k, rgb[1] * k, rgb[2] * k)
+                out[row * w + col] = argb(rgb[0] * k, rgb[1] * k, rgb[2] * k, row * w + col)
             }
         }
         return out
@@ -284,11 +301,12 @@ object ScreenGlow {
         ceiling: CeilingPanel,
         mirrorX: Boolean = false,
         picture: Picture,
+        shaped: EdgeColors? = null,
     ): IntArray {
         val w = ceiling.textureW
         val h = ceiling.textureH
         val out = IntArray(w * h)
-        val top = shapedColors(colors, spec).top
+        val top = (shaped ?: shapedColors(colors, spec)).top
         val rgb = FloatArray(3)
         // The nearer the picture's top edge is to the ceiling, the more light reaches it
         val lift = exp(-max(ceiling.z - (picture.centreZ + picture.halfH), 0f) / ceiling.liftReachM)
@@ -308,7 +326,7 @@ object ScreenGlow {
                 val aside = max(abs(x) - picture.halfW, 0f)
                 val edge = ((ceiling.x1 - abs(x)) / 1.2f).coerceIn(0f, 1f)
                 val k = strength * ceiling.strength * depth * lift * exp(-aside / 0.8f) * edge * edge * (3f - 2f * edge)
-                out[row * w + col] = argb(rgb[0] * k, rgb[1] * k, rgb[2] * k)
+                out[row * w + col] = argb(rgb[0] * k, rgb[1] * k, rgb[2] * k, row * w + col)
             }
         }
         return out
@@ -326,11 +344,12 @@ object ScreenGlow {
         band: TopBand,
         mirrorX: Boolean = false,
         picture: Picture,
+        shaped: EdgeColors? = null,
     ): IntArray {
         val w = band.textureW
         val h = band.textureH
         val out = IntArray(w * h)
-        val top = shapedColors(colors, spec).top
+        val top = (shaped ?: shapedColors(colors, spec)).top
         val rgb = FloatArray(3)
         val pictureTop = picture.centreZ + picture.halfH
         for (row in 0 until h) {
@@ -347,11 +366,13 @@ object ScreenGlow {
                 val aside = max(abs(x) - picture.halfW, 0f)
                 val edge = ((band.x1 - abs(x)) / 1.2f).coerceIn(0f, 1f)
                 val k = strength * band.strength * vertical * ease * exp(-aside / 0.8f) * edge * edge * (3f - 2f * edge)
-                out[row * w + col] = argb(rgb[0] * k, rgb[1] * k, rgb[2] * k)
+                out[row * w + col] = argb(rgb[0] * k, rgb[1] * k, rgb[2] * k, row * w + col)
             }
         }
         return out
     }
+
+    private val colourTmp = FloatArray(3)
 
     /** The colour of the picture nearest to the wall point ([x], [z]), into [out]. */
     internal fun colourAt(
@@ -372,7 +393,7 @@ object ScreenGlow {
         val across = ((x + picture.halfW) / (2 * picture.halfW)).coerceIn(0f, 1f)
         val down = ((picture.centreZ + picture.halfH - z) / (2 * picture.halfH)).coerceIn(0f, 1f)
         val side = if (x < 0f) colors.left else colors.right
-        val tmp = FloatArray(3)
+        val tmp = colourTmp
         for (c in 0..2) out[c] = 0f
         fun add(weight: Float, source: FloatArray, t: Float, count: Int) {
             if (weight <= 0f) return
@@ -399,8 +420,23 @@ object ScreenGlow {
             for (c in 0..2) rgb[c] -= white
         }
         if (spec.contrast != 1f) {
-            for (c in 0..2) rgb[c] = Math.pow(rgb[c].toDouble(), spec.contrast.toDouble()).toFloat()
+            for (c in 0..2) rgb[c] = contrastCurve(rgb[c], spec.contrast)
         }
+    }
+
+    private const val CURVE_STEPS = 1024
+    private var curvePower = 0f
+    private var curve = FloatArray(0)
+
+    /** [v] to the power [power], read from a table made for that power (a power is slow to work out for every pixel). */
+    private fun contrastCurve(v: Float, power: Float): Float {
+        if (power != curvePower) {
+            curve = FloatArray(CURVE_STEPS + 1) { Math.pow(it / CURVE_STEPS.toDouble(), power.toDouble()).toFloat() }
+            curvePower = power
+        }
+        val x = v.coerceIn(0f, 1f) * CURVE_STEPS
+        val i = x.toInt().coerceAtMost(CURVE_STEPS - 1)
+        return curve[i] + (curve[i + 1] - curve[i]) * (x - i)
     }
 
     /** How much light is left at [t] reaches from the picture's edge. */
@@ -423,9 +459,17 @@ object ScreenGlow {
         for (c in 0..2) out[c] = source[i * 3 + c] * (1 - f) + source[(i + 1) * 3 + c] * f
     }
 
-    private fun argb(r: Float, g: Float, b: Float): Int {
-        fun byte(v: Float) = (v.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
-        return (0xFF shl 24) or (byte(r) shl 16) or (byte(g) shl 8) or byte(b)
+    /**
+     * A colour as an ARGB pixel. [index] (the pixel's place) picks a fixed grain of under one level that is
+     * added before rounding: a soft dark gradient then does not break into visible bands. Black stays black.
+     */
+    internal fun argb(r: Float, g: Float, b: Float, index: Int = 0): Int {
+        fun byte(v: Float, channel: Int): Int {
+            val h = ((index * 73856093) xor (channel * 19349663)) * -1640531535
+            val grain = ((h ushr 8) and 0xFFFF) / 65536f - 0.5f
+            return (v.coerceIn(0f, 1f) * 255f + 0.5f + grain).toInt().coerceIn(0, 255)
+        }
+        return (0xFF shl 24) or (byte(r, 0) shl 16) or (byte(g, 1) shl 8) or byte(b, 2)
     }
 
     /** The colour of a light that follows the film: the picture's hue at the light's own level. */

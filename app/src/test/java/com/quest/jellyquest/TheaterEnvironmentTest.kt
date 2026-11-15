@@ -11,7 +11,7 @@ import org.junit.Test
 class TheaterEnvironmentTest {
 
     // Rooms that come with a baked 3D model; the others are built from boxes
-    private val MODELLED_ROOMS = setOf("Multiplex", "Night City Capsule")
+    private val MODELLED_ROOMS = setOf("Multiplex", "Night City Capsule", "Panorama")
 
     // --- Room geometry for each preset ---
 

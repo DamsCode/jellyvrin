@@ -71,7 +71,8 @@ class LightWaveTest {
         // half a second after the switch: the front of the room (a few metres out) shows blue, the back is still red
         val pixels = LightWave.wallPixels(h, 10.5f, spec)
         val top = 0
-        val front = pixels[top * spec.columns + 8]
+        // the column six metres from the screen, whatever the picture's resolution
+        val front = pixels[top * spec.columns + ((6f - spec.y0) / (spec.y1 - spec.y0) * spec.columns).toInt()]
         val back = pixels[top * spec.columns + spec.columns - 1]
         assertTrue("front should be blue: ${blue(front)} / red ${red(front)}", blue(front) > red(front))
         assertTrue("back should still be red: ${red(back)} / blue ${blue(back)}", red(back) > blue(back))
@@ -167,7 +168,11 @@ class LightWaveTest {
         val pixels = LightWave.ceilingPixels(h, 10f, spec)
         for (col in listOf(0, 20, 63)) {
             val first = pixels[col]
-            for (row in 1 until spec.ceilingRows) assertEquals(first, pixels[row * spec.columns + col])
+            // the same colour, give or take the grain that keeps a soft gradient from banding
+            for (row in 1 until spec.ceilingRows) {
+                val p = pixels[row * spec.columns + col]
+                assertTrue("column $col row $row", listOf(16, 8, 0).all { Math.abs(((p shr it) and 0xFF) - ((first shr it) and 0xFF)) <= 1 })
+            }
         }
     }
 }

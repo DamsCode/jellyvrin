@@ -68,7 +68,7 @@ class MenuAndSeatTest {
     @org.junit.Test
     fun `the menu offers only the modelled rooms`() {
         org.junit.Assert.assertEquals(
-            listOf("Multiplex", "Night City Capsule"), MENU_EXPERIENCES.map { it.name })
+            listOf("Multiplex", "Night City Capsule", "Panorama"), MENU_EXPERIENCES.map { it.name })
     }
 
     @org.junit.Test

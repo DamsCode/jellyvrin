@@ -83,15 +83,24 @@ object LightWave {
         val frontGain: Float = 0f,
         /** Seconds over which a change of colour is measured. */
         val frontWindowS: Float = 0.2f,
-        val columns: Int = 64,
-        val wallRows: Int = 8,
-        val ceilingRows: Int = 16,
+        val columns: Int = 512,
+        val wallRows: Int = 64,
+        val ceilingRows: Int = 64,
     )
 
     /** scripts/build_theater.py: WAVE_Y0 and WAVE_Y1. */
     val MULTIPLEX = Spec(
         y0 = 2.0f, y1 = 30.0f, speedMps = 24f, reachM = 25f, strength = 0.6f, fadeInM = 10f,
         softness = 0.25f, steady = 0.35f, frontGain = 3.0f, frontWindowS = 0.3f,
+    )
+
+    /**
+     * scripts/build_panorama.py: here the wave is a wash that never lets up, not a travelling front: the
+     * walls and the ceiling take the screen's colour, strongest near it, and a little later the further back.
+     */
+    val PANORAMA = Spec(
+        y0 = 2.0f, y1 = 30.0f, speedMps = 30f, reachM = 20f, strength = 0.75f, fadeInM = 0f,
+        softness = 0.1f, steady = 1.0f, frontGain = 0.6f, frontWindowS = 0.3f,
     )
 
     /** The colour on the panel at [y] metres from the screen, at [now]. */
@@ -139,7 +148,7 @@ object LightWave {
                 // row 0 is the top of the wall
                 val height = 1f - (row + 0.5f) / h
                 val k = 0.4f + 0.6f * height
-                out[row * w + col] = argb(rgb[0] * k, rgb[1] * k, rgb[2] * k)
+                out[row * w + col] = ScreenGlow.argb(rgb[0] * k, rgb[1] * k, rgb[2] * k, row * w + col)
             }
         }
         return out
@@ -158,15 +167,11 @@ object LightWave {
         for (col in 0 until w) {
             val y = spec.y0 + (col + 0.5f) / w * (spec.y1 - spec.y0)
             lightAt(history, now, y, spec, gain, rgb, prev)
-            val pixel = argb(rgb[0] * 0.8f, rgb[1] * 0.8f, rgb[2] * 0.8f)
-            for (row in 0 until h) out[row * w + col] = pixel
+            for (row in 0 until h) {
+                out[row * w + col] = ScreenGlow.argb(rgb[0] * 0.8f, rgb[1] * 0.8f, rgb[2] * 0.8f, row * w + col)
+            }
         }
         return out
-    }
-
-    private fun argb(r: Float, g: Float, b: Float): Int {
-        fun byte(v: Float) = (v.coerceIn(0f, 1f) * 255f + 0.5f).toInt()
-        return (0xFF shl 24) or (byte(r) shl 16) or (byte(g) shl 8) or byte(b)
     }
 }
 

@@ -110,6 +110,24 @@ val THEATER_EXPERIENCES = listOf(
         movieEnvironmentAsset = "night_city_capsule_movie.glb",
         rows = RowLayout(firstRowDistanceM = 3.2f, pitchM = 0.85f, riseM = 0f, count = 3),
     ),
+    // The Multiplex's screen and seats in a dark room whose side walls carry screens that continue the
+    // picture (scripts/build_panorama.py)
+    TheaterExperience(
+        name = "Panorama",
+        description = "Side screens carry the picture on — 14m screen",
+        screenWidthM = 14.0f,
+        screenHeightM = 5.86f,
+        screenBottomM = 1.15f,
+        ceilingHeightM = 10.0f,
+        seats = listOf(
+            SeatPosition("Front", 12.49f, riserHeightM = 1.5925f),
+            SeatPosition("Middle", 14.63f, riserHeightM = 2.0475f),
+            SeatPosition("Back", 18.91f, riserHeightM = 2.9575f),
+        ),
+        environmentAsset = "cinema_panorama.glb",
+        glow = ScreenGlow.PANORAMA,
+        rows = RowLayout(firstRowDistanceM = 5.0f, pitchM = 1.07f, riseM = 0.2275f, count = 19),
+    ),
 )
 
 /** Evenly spaced seating rows on a stepped floor, nearest row first. */
