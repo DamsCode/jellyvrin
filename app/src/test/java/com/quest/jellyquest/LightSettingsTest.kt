@@ -58,3 +58,42 @@ class LightSettingsTest {
         assertTrue(LightIntensity.NORMAL.scale < LightIntensity.STRONG.scale)
     }
 }
+
+class MenuBrightnessTest {
+
+    private val store = mutableMapOf<String, Any>()
+
+    private val editor = io.mockk.mockk<android.content.SharedPreferences.Editor>(relaxed = true).apply {
+        io.mockk.every { putBoolean(any(), any()) } answers { store[firstArg()] = secondArg<Boolean>(); this@apply }
+        io.mockk.every { putInt(any(), any()) } answers { store[firstArg()] = secondArg<Int>(); this@apply }
+    }
+
+    private val prefs = io.mockk.mockk<android.content.SharedPreferences>().apply {
+        io.mockk.every { getBoolean(any(), any()) } answers { store[firstArg()] as? Boolean ?: secondArg() }
+        io.mockk.every { getInt(any(), any()) } answers { store[firstArg()] as? Int ?: secondArg() }
+        io.mockk.every { edit() } returns editor
+    }
+
+    @Test
+    fun `the menus are softly dimmed by default`() {
+        assertEquals(MenuBrightness.SOFT, LightSettings(prefs).options.menuBrightness)
+    }
+
+    @Test
+    fun `the menu brightness is remembered`() {
+        LightSettings(prefs).options = LightOptions(menuBrightness = MenuBrightness.DIM)
+        assertEquals(MenuBrightness.DIM, LightSettings(prefs).options.menuBrightness)
+    }
+
+    @Test
+    fun `an unknown menu brightness falls back to the default`() {
+        store[LightSettings.KEY_MENU] = 42
+        assertEquals(MenuBrightness.SOFT, LightSettings(prefs).options.menuBrightness)
+    }
+
+    @Test
+    fun `the menu dims go from none to half`() {
+        assertEquals(0f, MenuBrightness.FULL.dim, 0f)
+        assertTrue(MenuBrightness.SOFT.dim > 0f && MenuBrightness.SOFT.dim < MenuBrightness.DIM.dim)
+    }
+}

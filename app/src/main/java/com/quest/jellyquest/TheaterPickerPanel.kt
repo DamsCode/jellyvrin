@@ -37,9 +37,7 @@ fun TheaterPickerContent(
     // Find which theater and seat are currently active based on screen dimensions
     var activeTheaterIndex by remember {
         mutableIntStateOf(
-            MENU_EXPERIENCES.indexOfFirst {
-                it.screenWidthM == currentScreen.widthM && it.screenHeightM == currentScreen.heightM
-            }.coerceAtLeast(0)
+            menuIndexOf(currentScreen)
         )
     }
     var activeSeatIndices by remember {
@@ -114,6 +112,19 @@ fun TheaterPickerContent(
             checked = lightOptions.pauseLights,
             onChange = { onLightOptionsChanged(lightOptions.copy(pauseLights = it)) },
         )
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(text = "Menus and controllers", style = Neon.Body)
+        Text(text = "How much they are darkened", style = Neon.Hint)
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MenuBrightness.values().forEach { level ->
+                SegChip(
+                    label = level.label,
+                    selected = lightOptions.menuBrightness == level,
+                    onClick = { onLightOptionsChanged(lightOptions.copy(menuBrightness = level)) },
+                )
+            }
+        }
         Spacer(modifier = Modifier.height(10.dp))
         Text(text = "Intensity", style = Neon.Body)
         Spacer(modifier = Modifier.height(8.dp))

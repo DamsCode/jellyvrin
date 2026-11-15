@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,6 +54,11 @@ import androidx.compose.ui.unit.sp
  * The look of the app's own menus: a night-city palette (deep indigo glass, cyan and
  * magenta neon), thin glowing outlines, generous rounding and quiet small-caps labels.
  */
+/** How much the menus and the player are darkened (0 = not at all): they are bright against a dark room. */
+object MenuDim {
+    var alpha by mutableFloatStateOf(0f)
+}
+
 object Neon {
     val Ink = Color(0xFF070914)
     val PanelFill = Color(0xF50A0C1C)
@@ -127,6 +133,9 @@ fun NeonPanel(
             content = content,
         )
         overlay?.invoke(this)
+        if (MenuDim.alpha > 0f) {
+            Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = MenuDim.alpha)))
+        }
         // In the top margin, so it takes nothing from the content
         onDragBy?.let { DragHandle(it, Modifier.align(Alignment.TopCenter)) }
     }

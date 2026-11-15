@@ -254,6 +254,7 @@ class JellyQuestActivity : AppSystemActivity() {
     }
 
     jellyfinWeb = JellyfinWebPanel(jellyfinClient) { request -> startPlayback(request) }
+    jellyfinWeb.setDim(lightOptions.value.menuBrightness.dim)
 
     // A film that plays through to the end hands the screen back to the Jellyfin UI.
     // Playback died and could not be restarted: bring the controls up so the way
@@ -455,6 +456,7 @@ class JellyQuestActivity : AppSystemActivity() {
     systemManager.registerSystem(FlyingTrafficSystem {
       updateTraffic()
       updateRoomLights()
+      dimControllers()
       trackPanelMoves()
     })
     systemManager.registerSystem(
@@ -826,12 +828,45 @@ class JellyQuestActivity : AppSystemActivity() {
   /** The user's light options, handed to the lights; also settles the house lights on a pause. */
   private fun applyLightOptions() {
     val options = lightOptions.value
+    // The menus, the web page and the controllers are darkened together
+    MenuDim.alpha = options.menuBrightness.dim
+    if (::jellyfinWeb.isInitialized) jellyfinWeb.setDim(options.menuBrightness.dim)
+    lastControllerDimMs = 0L
     roomLights.haloGain = options.haloGain
     roomLights.waveGain = options.waveGain
     roomLights.reactToSound = options.reactToSound
     // Turned off while paused: bring the room back to its film lighting; turned on: re-evaluate
     if (!options.pauseLights && filmActive) setHouseLights(on = false)
     else onPlayStateChanged(exoPlayerSource.connectionState.value)
+  }
+
+  // The controllers: the SDK draws them, bright against a dark room, so their materials are tinted (best effort)
+  private var lastControllerDimMs = 0L
+  private var loggedAttachmentTypes = false
+
+  private fun dimControllers() {
+    val now = android.os.SystemClock.elapsedRealtime()
+    if (now - lastControllerDimMs < 2000L) return
+    lastControllerDimMs = now
+    val sceneObjects = try {
+      systemManager.findSystem<com.meta.spatial.toolkit.SceneObjectSystem>()
+    } catch (e: Exception) {
+      null
+    } ?: return
+    val scale = 1f - lightOptions.value.menuBrightness.dim
+    val attachments = Query.where { has(AvatarAttachment.id) }.eval().filter { it.isLocal() }.toList()
+    if (!loggedAttachmentTypes && attachments.isNotEmpty()) {
+      loggedAttachmentTypes = true
+      Log.i(TAG, "Avatar attachments: " + attachments.joinToString { it.getComponent<AvatarAttachment>().type })
+    }
+    for (entity in attachments) {
+      val type = entity.getComponent<AvatarAttachment>().type
+      if (!type.contains("controller", ignoreCase = true)) continue
+      val future = sceneObjects.getSceneObject(entity) ?: continue
+      if (!future.isDone) continue
+      val mesh = try { future.get().mesh } catch (e: Exception) { null } ?: continue
+      mesh.materials?.forEach { it.setAlbedoColor(android.graphics.Color.valueOf(scale, scale, scale, 1f)) }
+    }
   }
 
   private var pauseLightsJob: Job? = null

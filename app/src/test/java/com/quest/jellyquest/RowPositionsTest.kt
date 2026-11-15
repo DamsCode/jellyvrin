@@ -87,3 +87,28 @@ class MenuAndSeatTest {
         org.junit.Assert.assertEquals("Bed", seatAt(capsule, -1f).label)
     }
 }
+
+class MenuIndexTest {
+    private fun screenOf(exp: TheaterExperience) = ScreenConfig(
+        label = exp.name, widthM = exp.screenWidthM, heightM = exp.screenHeightM,
+        distanceM = exp.seats[1].distanceM, screenBottomM = exp.screenBottomM,
+    )
+
+    @org.junit.Test
+    fun `each room of the menu finds itself, even Panorama which has the Multiplex's screen`() {
+        MENU_EXPERIENCES.forEachIndexed { i, exp ->
+            org.junit.Assert.assertEquals(exp.name, i, menuIndexOf(screenOf(exp)))
+        }
+        val panorama = MENU_EXPERIENCES.first { it.name == "Panorama" }
+        val multiplex = MENU_EXPERIENCES.first { it.name == "Multiplex" }
+        org.junit.Assert.assertEquals(panorama.screenWidthM, multiplex.screenWidthM, 0f)   // what made them look alike
+        org.junit.Assert.assertNotEquals(menuIndexOf(screenOf(panorama)), menuIndexOf(screenOf(multiplex)))
+    }
+
+    @org.junit.Test
+    fun `an unknown room falls back on the screen's size`() {
+        val multiplex = MENU_EXPERIENCES.first { it.name == "Multiplex" }
+        val unnamed = screenOf(multiplex).copy(label = "Something else")
+        org.junit.Assert.assertEquals(MENU_EXPERIENCES.indexOf(multiplex), menuIndexOf(unnamed))
+    }
+}

@@ -112,11 +112,16 @@ def satin(mat, roughness, specular):
     return mat
 
 
+LEVEL = 0.45        # how much of the hall's light is kept: the same brightness as level 3 of the Multiplex
 BRIGHT = 2.3        # the hall is dark, but its surfaces must still show their material
 
 
 def B(rgb):
     return tuple(min(1.0, v * BRIGHT) for v in rgb)
+
+
+def emit(name, colour, strength):
+    return bt.mat_emit(name, colour, strength * LEVEL)
 
 
 def build_materials():
@@ -143,13 +148,13 @@ def build_materials():
     m["speaker_grille"] = mat_grille("SpeakerGrille", B((0.010, 0.010, 0.012)), B((0.045, 0.046, 0.054)), 90.0)
     m["door_metal"] = satin(bt.mat_flat("DoorMetal", B((0.06, 0.065, 0.08))), 0.4, 0.5)
     # What gives off light in the room: dim, because the house lights are down
-    m["led_step"] = bt.mat_emit("StepLed", (0.45, 0.70, 1.0), 1.6)
-    m["led_cove"] = bt.mat_emit("CoveLed", (0.45, 0.65, 1.0), 0.30)
-    m["downlight"] = bt.mat_emit("Downlight", (0.85, 0.9, 1.0), 0.10)
-    m["exit_green"] = bt.mat_emit("ExitGreen", (0.05, 0.75, 0.25), 0.8)
-    m["exit_white"] = bt.mat_emit("ExitWhite", (0.9, 0.95, 1.0), 0.5)
-    m["booth_glass"] = bt.mat_emit("BoothGlass", (0.20, 0.32, 0.70), 0.18)
-    m["rim_led"] = bt.mat_emit("StageLip", (0.45, 0.70, 1.0), 0.5)
+    m["led_step"] = emit("StepLed", (0.45, 0.70, 1.0), 1.6)
+    m["led_cove"] = emit("CoveLed", (0.45, 0.65, 1.0), 0.30)
+    m["downlight"] = emit("Downlight", (0.85, 0.9, 1.0), 0.10)
+    m["exit_green"] = emit("ExitGreen", (0.05, 0.75, 0.25), 0.8)
+    m["exit_white"] = emit("ExitWhite", (0.9, 0.95, 1.0), 0.5)
+    m["booth_glass"] = emit("BoothGlass", (0.20, 0.32, 0.70), 0.18)
+    m["rim_led"] = emit("StageLip", (0.45, 0.70, 1.0), 0.5)
     # Live material: set by the app (not baked)
     m["seat_rim"] = REG["Seat_Rim"]
     return m
@@ -421,16 +426,16 @@ def build_lights():
     add = bt._add_light
     cool = (0.80, 0.88, 1.0)
     # The picture's own light spilling into the room
-    add("Screen", "AREA", (0, 0.3, (SCREEN_Z0 + SCREEN_Z1) / 2), (0, 1, 0), 210.0, cool, shape="RECTANGLE",
+    add("Screen", "AREA", (0, 0.3, (SCREEN_Z0 + SCREEN_Z1) / 2), (0, 1, 0), 210.0 * LEVEL, cool, shape="RECTANGLE",
         size=2 * SCREEN_HALF_W, size_y=SCREEN_Z1 - SCREEN_Z0)
     # The side screens
     for s in (-1, 1):
         for k in range(PANELS):
             a, b = panel_span(k)
             add(f"Panel_{'P' if s > 0 else 'M'}{k}", "AREA", (s * (PANEL_X - 0.05), (a + b) / 2, (PANEL_Z0 + PANEL_Z1) / 2),
-                (-s, 0, 0), 16.0, (0.5, 0.68, 1.0), shape="RECTANGLE", size=PANEL_W, size_y=PANEL_Z1 - PANEL_Z0)
+                (-s, 0, 0), 16.0 * LEVEL, (0.5, 0.68, 1.0), shape="RECTANGLE", size=PANEL_W, size_y=PANEL_Z1 - PANEL_Z0)
     # A trace of house fill so that nothing bakes pure black
-    add("HouseFill", "AREA", (0, 15.0, CEIL - 0.5), (0, 0, -1), 14.0, (0.7, 0.8, 1.0), shape="RECTANGLE",
+    add("HouseFill", "AREA", (0, 15.0, CEIL - 0.5), (0, 0, -1), 14.0 * LEVEL, (0.7, 0.8, 1.0), shape="RECTANGLE",
         size=14.0, size_y=26.0)
 
 

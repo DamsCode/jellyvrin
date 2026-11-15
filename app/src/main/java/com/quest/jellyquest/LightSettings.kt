@@ -9,6 +9,13 @@ enum class LightIntensity(val label: String, val scale: Float) {
     STRONG("Strong", 1.4f),
 }
 
+/** How much the menus, the player and the controllers are darkened: they are bright against a dark room. */
+enum class MenuBrightness(val label: String, val dim: Float) {
+    FULL("Full", 0f),
+    SOFT("Soft", 0.30f),
+    DIM("Dim", 0.50f),
+}
+
 /** What the user has chosen for the room's lights. */
 data class LightOptions(
     /** The glow around the screen, its reflection on the stage, and the strips that follow the film. */
@@ -20,6 +27,7 @@ data class LightOptions(
     /** The house lights come back up while the film is paused. */
     val pauseLights: Boolean = true,
     val intensity: LightIntensity = LightIntensity.NORMAL,
+    val menuBrightness: MenuBrightness = MenuBrightness.SOFT,
 ) {
     /** What multiplies the halo: nothing when it is off. */
     val haloGain: Float get() = if (halo) intensity.scale else 0f
@@ -37,6 +45,7 @@ class LightSettings(private val prefs: SharedPreferences) {
         const val KEY_SOUND = "react_to_sound"
         const val KEY_PAUSE = "pause_lights"
         const val KEY_INTENSITY = "intensity"
+        const val KEY_MENU = "menu_brightness"
     }
 
     var options: LightOptions
@@ -49,6 +58,8 @@ class LightSettings(private val prefs: SharedPreferences) {
                 reactToSound = prefs.getBoolean(KEY_SOUND, defaults.reactToSound),
                 pauseLights = prefs.getBoolean(KEY_PAUSE, defaults.pauseLights),
                 intensity = LightIntensity.values().getOrElse(intensity) { defaults.intensity },
+                menuBrightness = MenuBrightness.values()
+                    .getOrElse(prefs.getInt(KEY_MENU, defaults.menuBrightness.ordinal)) { defaults.menuBrightness },
             )
         }
         set(value) {
@@ -58,6 +69,7 @@ class LightSettings(private val prefs: SharedPreferences) {
                 .putBoolean(KEY_SOUND, value.reactToSound)
                 .putBoolean(KEY_PAUSE, value.pauseLights)
                 .putInt(KEY_INTENSITY, value.intensity.ordinal)
+                .putInt(KEY_MENU, value.menuBrightness.ordinal)
                 .apply()
         }
 }

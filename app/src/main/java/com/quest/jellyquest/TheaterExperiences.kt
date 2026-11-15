@@ -183,6 +183,18 @@ fun stepRow(positions: List<SeatPosition>, currentDistanceM: Float, towardScreen
 val MENU_EXPERIENCES: List<TheaterExperience> = THEATER_EXPERIENCES.filter { it.hasGlbEnvironment }
 
 /**
+ * Which room of the menu is the one showing, for [screen]. The room's name is what tells them apart: two rooms
+ * can have the same screen (Panorama has the Multiplex's), so the size is only the fallback.
+ */
+fun menuIndexOf(screen: ScreenConfig): Int {
+    val byName = MENU_EXPERIENCES.indexOfFirst { it.name == screen.label }
+    if (byName >= 0) return byName
+    return MENU_EXPERIENCES.indexOfFirst {
+        it.screenWidthM == screen.widthM && it.screenHeightM == screen.heightM
+    }.coerceAtLeast(0)
+}
+
+/**
  * The place in [theater] closest to [distanceM] from the screen, among its seat
  * presets and its rows. Falls back to the room's usual seat when nothing is known.
  */

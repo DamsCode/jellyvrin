@@ -165,10 +165,32 @@ class JellyfinWebPanel(
     // Adjustments to the web page for a VR panel: in-page drop-down lists, keyboard handling (assets/page_tweaks.js)
     private var pageTweaksScript: String? = null
 
+    // How much the page is darkened (0 = not at all): it is bright against a dark room
+    private var dimAmount = 0f
+
+    /** Darken the web page by [dim] (0..1); remembered for a page that is created later. */
+    fun setDim(dim: Float) {
+        dimAmount = dim
+        webView?.let { applyDim(it) }
+    }
+
+    private fun applyDim(view: View) {
+        if (dimAmount <= 0f) {
+            view.setLayerType(View.LAYER_TYPE_NONE, null)
+            return
+        }
+        val scale = 1f - dimAmount
+        val paint = android.graphics.Paint().apply {
+            colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setScale(scale, scale, scale, 1f) })
+        }
+        view.setLayerType(View.LAYER_TYPE_HARDWARE, paint)
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     fun createView(context: Context): View {
         destroy()
         val view = PanelWebView(context)
+        applyDim(view)
         pageTweaksScript = try {
             context.assets.open("page_tweaks.js").bufferedReader().use { it.readText() }
         } catch (e: java.io.IOException) {
