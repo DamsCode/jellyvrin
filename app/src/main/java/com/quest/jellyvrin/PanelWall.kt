@@ -1,0 +1,155 @@
+package com.quest.jellyvrin
+
+import kotlin.math.exp
+
+/**
+ * Screens along the side walls of a room that carry on the picture in the film's own colours: the
+ * left and right edges of the picture, stretched toward the back of the room and a little late the
+ * further away they are, so that the colour sweeps along the wall. The room model carries one
+ * material for each side ("Panel_P" on the model's +x side, "Panel_M" on the other); each is one
+ * strip of [Spec.panels] pictures side by side, one picture for each screen on that wall
+ * (scripts/build_panorama.py).
+ */
+object PanelWall {
+
+    /**
+     * [panels] screens a side, the first one centred [firstYM] metres from the screen wall and the
+     * others every [pitchM] metres, each [widthM] wide and spanning [z0]..[z1] in height. Each
+     * picture is [columns] x [rows] pixels. The colour reaches a panel [speedMps] metres a second
+     * from the screen; [reachM] is the distance over which the light fades to a third.
+     */
+    data class Spec(
+        val panels: Int,
+        val firstYM: Float,
+        val pitchM: Float,
+        val widthM: Float,
+        val z0: Float,
+        val z1: Float,
+        val speedMps: Float,
+        val reachM: Float,
+        val strength: Float,
+        val columns: Int = 64,
+        val rows: Int = 128,
+    ) {
+        val textureW: Int get() = panels * columns
+        val textureH: Int get() = rows
+    }
+
+    /** scripts/build_panorama.py: PANEL_*; the room "Panorama". */
+    val PANORAMA = Spec(
+        panels = 7, firstYM = 3.2f, pitchM = 3.4f, widthM = 2.3f, z0 = 2.2f, z1 = 7.2f,
+        speedMps = 24f, reachM = 60f, strength = 1.0f,
+    )
+
+    /**
+     * What the picture's left and right edges were over the last few seconds, to be read back with a
+     * delay. Each moment holds [size] numbers.
+     */
+    class History(private val size: Int, private val spanSeconds: Float = 4f) {
+        private val times = ArrayList<Float>()
+        private val values = ArrayList<FloatArray>()
+
+        fun add(timeSeconds: Float, left: FloatArray, right: FloatArray) {
+            if (times.isNotEmpty() && timeSeconds < times.last()) clear()
+            val moment = FloatArray(size)
+            val half = size / 2
+            left.copyInto(moment, 0, 0, half)
+            right.copyInto(moment, half, 0, half)
+            times += timeSeconds
+            values += moment
+            var drop = 0
+            while (drop < times.size - 2 && times[drop + 1] < timeSeconds - spanSeconds) drop++
+            if (drop > 0) {
+                times.subList(0, drop).clear()
+                values.subList(0, drop).clear()
+            }
+        }
+
+        fun clear() {
+            times.clear()
+            values.clear()
+        }
+
+        /** The numbers at [timeSeconds], blended between the two moments around it (black with no history). */
+        fun at(timeSeconds: Float, out: FloatArray) {
+            if (times.isEmpty()) {
+                out.fill(0f)
+                return
+            }
+            if (timeSeconds <= times.first()) {
+                values.first().copyInto(out)
+                return
+            }
+            if (timeSeconds >= times.last()) {
+                values.last().copyInto(out)
+                return
+            }
+            var i = times.size - 1
+            while (i > 0 && times[i - 1] > timeSeconds) i--
+            val f = (timeSeconds - times[i - 1]) / (times[i] - times[i - 1])
+            for (c in 0 until size) out[c] = values[i - 1][c] + (values[i][c] - values[i - 1][c]) * f
+        }
+    }
+
+    /** A history sized for the film's two side edges. */
+    fun newHistory(): History = History(FilmColorSampler.SIDE_SEGMENTS * 3 * 2)
+
+    /**
+     * One wall's strip of pictures as ARGB pixels, [Spec.textureW] x [Spec.textureH], top row first.
+     * [leftEdge]: this wall takes the picture's left edge (else its right one). [shape] gives the light its
+     * colour treatment, [gain] scales it.
+     */
+    fun pixels(
+        history: History,
+        now: Float,
+        spec: Spec,
+        leftEdge: Boolean,
+        picture: ScreenGlow.Picture,
+        shape: ScreenGlow.Spec,
+        gain: Float,
+    ): IntArray {
+        val w = spec.textureW
+        val h = spec.textureH
+        val out = IntArray(w * h)
+        val segments = FilmColorSampler.SIDE_SEGMENTS
+        val moment = FloatArray(segments * 3 * 2)
+        val edge = FloatArray(segments * 3)
+        val rgb = FloatArray(3)
+        val pictureTop = picture.centreZ + picture.halfH
+        // Where each row falls between two segments of the edge: the same for every column
+        val rowLow = IntArray(h)
+        val rowFrac = FloatArray(h)
+        for (row in 0 until h) {
+            val z = spec.z1 - (row + 0.5f) / h * (spec.z1 - spec.z0)
+            val down = ((pictureTop - z) / (2f * picture.halfH)).coerceIn(0f, 1f)
+            val pos = (down * segments - 0.5f).coerceIn(0f, (segments - 1).toFloat())
+            rowLow[row] = pos.toInt().coerceAtMost(segments - 2)
+            rowFrac[row] = pos - rowLow[row]
+        }
+        for (panel in 0 until spec.panels) {
+            val centreY = spec.firstYM + spec.pitchM * panel
+            for (col in 0 until spec.columns) {
+                val y = centreY + ((col + 0.5f) / spec.columns - 0.5f) * spec.widthM
+                history.at(now - y / spec.speedMps, moment)
+                moment.copyInto(edge, 0, if (leftEdge) 0 else segments * 3, if (leftEdge) segments * 3 else segments * 6)
+                // The colour treatment is done once for each segment, not for each pixel
+                for (s in 0 until segments) {
+                    rgb[0] = edge[s * 3]; rgb[1] = edge[s * 3 + 1]; rgb[2] = edge[s * 3 + 2]
+                    ScreenGlow.shapeColour(rgb, shape)
+                    edge[s * 3] = rgb[0]; edge[s * 3 + 1] = rgb[1]; edge[s * 3 + 2] = rgb[2]
+                }
+                val k = spec.strength * gain * exp(-y / spec.reachM)
+                for (row in 0 until h) {
+                    val i = rowLow[row] * 3
+                    val f = rowFrac[row]
+                    val at = row * w + panel * spec.columns + col
+                    out[at] = ScreenGlow.argb(
+                        (edge[i] + (edge[i + 3] - edge[i]) * f) * k,
+                        (edge[i + 1] + (edge[i + 4] - edge[i + 1]) * f) * k,
+                        (edge[i + 2] + (edge[i + 5] - edge[i + 2]) * f) * k, at)
+                }
+            }
+        }
+        return out
+    }
+}

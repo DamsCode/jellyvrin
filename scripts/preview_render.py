@@ -242,7 +242,7 @@ def main():
     opts = parse_args()
     # Default to /tmp per repo convention — preview output is a diagnostic, not
     # a committed asset. Override with --out to keep a render.
-    out = os.path.abspath(opts["out"] or "/tmp/jellyquest_preview_seat.png")
+    out = os.path.abspath(opts["out"] or "/tmp/jellyvrin_preview_seat.png")
 
     log("=" * 60)
     log(f"Seat preview render (boost={opts['boost']}x)")

@@ -1,6 +1,8 @@
-# JellyQuest
+# JellyVRin
 
 A VR cinema app for Meta Quest that streams your [Jellyfin](https://jellyfin.org) media library in a virtual theater environment.
+
+JellyVRin is a fork of [JellyQuest](https://github.com/JoeCotellese/JellyQuest) by Joe Cotellese (MIT licence, see `LICENSE`).
 
 Built with the [Meta Spatial SDK](https://developers.meta.com/horizon/documentation/spatial-sdk/) and Kotlin.
 
@@ -35,7 +37,7 @@ Viewing distances range from 0.7m (desk) to 30m (balcony).
 ## Architecture
 
 ```
-JellyQuestActivity          -- VR activity, panel lifecycle, anchor positioning
+JellyVRinActivity          -- VR activity, panel lifecycle, anchor positioning
   |
   +-- JellyfinClient        -- Jellyfin SDK wrapper, Quick Connect auth, library cache
   +-- ExoPlayerSource       -- ExoPlayer streaming with CylinderLayer
@@ -58,8 +60,8 @@ JellyQuestActivity          -- VR activity, panel lifecycle, anchor positioning
 
 ```bash
 # Clone the repository
-git clone https://github.com/jcotellese/JellyQuest.git
-cd JellyQuest
+git clone <the URL of this repository>
+cd JellyVRin
 
 # Build debug APK
 ./gradlew assembleDebug
@@ -74,7 +76,7 @@ cd JellyQuest
 
 ### Fallback server URL
 
-Edit `app/src/main/java/com/quest/jellyquest/streaming/JellyfinClient.kt`:
+Edit `app/src/main/java/com/quest/jellyvrin/streaming/JellyfinClient.kt`:
 
 ```kotlin
 const val DEFAULT_SERVER_URL = "http://YOUR_SERVER_IP:8096"

@@ -1,4 +1,4 @@
-# JellyQuest VR Cinema - Implementation Roadmap
+# JellyVRin VR Cinema - Implementation Roadmap
 
 ## Vision
 
@@ -100,7 +100,7 @@ Implements `StreamSource` using Media3 ExoPlayer:
 - `MonitorPanel.kt` -- takes any `StreamSource?`, works as-is
 
 ### Verify
-- [ ] Wire ExoPlayerSource into JellyQuestActivity with a hardcoded test URL
+- [ ] Wire ExoPlayerSource into JellyVRinActivity with a hardcoded test URL
 - [ ] Video plays on the VR monitor panel
 
 ---
@@ -114,7 +114,7 @@ Implements `StreamSource` using Media3 ExoPlayer:
 ```kotlin
 // Initialization
 val jellyfin = createJellyfin {
-    clientInfo = ClientInfo("JellyQuest", "1.0")
+    clientInfo = ClientInfo("JellyVRin", "1.0")
     context = androidContext
 }
 
@@ -191,11 +191,11 @@ Coroutines via `rememberCoroutineScope()` for suspend calls.
 
 ---
 
-## Phase 5: JellyQuestActivity Wiring
+## Phase 5: JellyVRinActivity Wiring
 
 **Goal:** Connect all components in the main activity.
 
-### Modify: `JellyQuestActivity.kt`
+### Modify: `JellyVRinActivity.kt`
 
 **Remove:**
 - `libVLC: LibVLC`
@@ -297,7 +297,7 @@ Controller Input
 ControllerInputSystem
        |
        v
-JellyQuestActivity
+JellyVRinActivity
   |         |          |
   v         v          v
 ExoPlayer  Jellyfin   SpatialAudio
@@ -320,7 +320,7 @@ MonitorPanel  BrowsePanel  AudioSessionId
 | `streaming/ExoPlayerSource.kt` | Create |
 | `streaming/JellyfinClient.kt` | Create |
 | `BrowsePanel.kt` | Rewrite |
-| `JellyQuestActivity.kt` | Modify |
+| `JellyVRinActivity.kt` | Modify |
 | `streaming/StreamSource.kt` | Unchanged |
 | `MonitorPanel.kt` | Unchanged |
 | `HelloPanel.kt` | Unchanged |

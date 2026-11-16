@@ -6,12 +6,12 @@ plugins {
 }
 
 android {
-  namespace = "com.quest.jellyquest"
+  namespace = "com.quest.jellyvrin"
   // 35 is required by Media3 1.5 (compile-time only; targetSdk stays 34 for HorizonOS)
   compileSdk = 35
 
   defaultConfig {
-    applicationId = "com.quest.jellyquest"
+    applicationId = "com.quest.jellyvrin"
     minSdk = 34
     // HorizonOS is Android 14 (API level 34)
     //noinspection OldTargetApi,ExpiredTargetSdkVersion

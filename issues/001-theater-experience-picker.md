@@ -1,6 +1,6 @@
 # Feature: Theater Experience Picker
 
-**Value: L** — Core cinema experience differentiator; this is what makes JellyQuest feel like a cinema, not a flat video player
+**Value: L** — Core cinema experience differentiator; this is what makes JellyVRin feel like a cinema, not a flat video player
 **Effort: M** — 4 files touched, well-understood panel/controller patterns, ~half day
 
 ---
@@ -12,7 +12,7 @@ Replace raw thumbstick cycling of screen size/distance/height with curated "thea
 ## User Stories
 
 ### US-1: Browse Theater Experiences
-**As a** JellyQuest user, **I want to** choose from named theater types **so that** I can quickly get the viewing experience I'm in the mood for.
+**As a** JellyVRin user, **I want to** choose from named theater types **so that** I can quickly get the viewing experience I'm in the mood for.
 
 **Acceptance Criteria:**
 - Given the theater picker is open, when I see the options, then I see 4 named theaters with a one-line description
@@ -20,14 +20,14 @@ Replace raw thumbstick cycling of screen size/distance/height with curated "thea
 - Given I'm watching content, when I switch theaters, then playback continues uninterrupted
 
 ### US-2: Adjust Seat Position
-**As a** JellyQuest user, **I want to** choose front, middle, or back seat within a theater **so that** I can fine-tune immersion without changing theater type.
+**As a** JellyVRin user, **I want to** choose front, middle, or back seat within a theater **so that** I can fine-tune immersion without changing theater type.
 
 **Acceptance Criteria:**
 - Given I've selected a theater, when I adjust seat position, then only viewing distance changes
 - Given a theater has minimum distance constraints, then front seat respects those minimums
 
 ### US-3: Access the Picker
-**As a** JellyQuest user, **I want to** open the theater picker with X button **so that** it's always one press away but doesn't clutter my view.
+**As a** JellyVRin user, **I want to** open the theater picker with X button **so that** it's always one press away but doesn't clutter my view.
 
 **Acceptance Criteria:**
 - Given I press X, then the picker spawns as a spatial panel to my left, below eye line
@@ -83,7 +83,7 @@ Vertical card stack (4 cards, no scrolling). Each card contains theater name, on
 
 ### Modified Files
 - **`ControllerInputSystem.kt`** — Add `onTheaterToggle` callback for X button (`ButtonX`)
-- **`JellyQuestActivity.kt`** — Theater picker panel entity, registration, spawn/dismiss, mutual exclusion with browse panel, `applyTheaterPreset()` method
+- **`JellyVRinActivity.kt`** — Theater picker panel entity, registration, spawn/dismiss, mutual exclusion with browse panel, `applyTheaterPreset()` method
 - **`res/values/ids.xml`** — Add `theater_picker_panel` ID
 
 ### Data Model

@@ -2,7 +2,7 @@
 
 ## Problem
 
-`JellyQuestActivity` is a 430-line god class that mixes entity lifecycle, event handling, positioning math, and UI wiring. Positioning logic is scattered across `spawnPanel()`, `spawnBrowsePanel()`, `spawnEnvironment()`, `applyTheaterPreset()`, `captureAnchor()`, and `onRecenter()` — each computing positions with inline math and magic numbers. This makes the system fragile: bugs like the view rotation issue (`setViewOrigin` yaw reset) and the browse panel height timing bug arose from not having a clear mental model of what's positioned relative to what.
+`JellyVRinActivity` is a 430-line god class that mixes entity lifecycle, event handling, positioning math, and UI wiring. Positioning logic is scattered across `spawnPanel()`, `spawnBrowsePanel()`, `spawnEnvironment()`, `applyTheaterPreset()`, `captureAnchor()`, and `onRecenter()` — each computing positions with inline math and magic numbers. This makes the system fragile: bugs like the view rotation issue (`setViewOrigin` yaw reset) and the browse panel height timing bug arose from not having a clear mental model of what's positioned relative to what.
 
 ## Architectural Insight
 
@@ -21,7 +21,7 @@ Today these are mixed together. Separating them enables future free movement (lo
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│                    JellyQuestActivity                     │
+│                    JellyVRinActivity                     │
 │  - Entity lifecycle (create/destroy)                      │
 │  - Event wiring (buttons, recenter, seat change)          │
 │  - Panel registration (SDK boilerplate)                   │
@@ -156,7 +156,7 @@ object ViewerLayout {
 The activity becomes thin — it owns entities and wires events, but positioning logic is delegated:
 
 ```kotlin
-class JellyQuestActivity : AppSystemActivity() {
+class JellyVRinActivity : AppSystemActivity() {
 
     private var anchor: Anchor? = null
     val theaterState = mutableStateOf(TheaterState(DEFAULT_SCREEN))
@@ -236,8 +236,8 @@ fun browsePanelPose(viewerPosition: Vector3, viewerForward: Vector3): Pose
 ### File Structure
 
 ```
-app/src/main/java/com/quest/jellyquest/
-├── JellyQuestActivity.kt      -- Orchestrator: entities, events, SDK wiring
+app/src/main/java/com/quest/jellyvrin/
+├── JellyVRinActivity.kt      -- Orchestrator: entities, events, SDK wiring
 ├── Anchor.kt                   -- Immutable user origin snapshot
 ├── TheaterState.kt             -- Current screen + riser configuration
 ├── TheaterLayout.kt            -- World-anchored positioning (screen, environment)

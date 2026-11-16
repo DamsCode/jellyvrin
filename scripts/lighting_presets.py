@@ -1,7 +1,7 @@
 # ABOUTME: Loads versioned theater lighting presets and applies them in Blender.
 # ABOUTME: Shared by preview_render.py and bake_lightmaps.py so the look is defined once.
 """
-Versioned lighting presets for the JellyQuest theater.
+Versioned lighting presets for the JellyVRin theater.
 
 A preset maps light GROUPS to absolute energies (Watts). Group membership is
 derived from light-object name prefixes (GROUP_PREFIXES) so the 12 sconces stay

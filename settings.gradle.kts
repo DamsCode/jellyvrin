@@ -14,6 +14,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "VirtualMonitorPOC"
+rootProject.name = "JellyVRin"
 
 include(":app")

@@ -10,10 +10,10 @@
 //    keyboard back on every tap, over the results being pointed at. The box is left as
 //    soon as something else is tapped or Enter is pressed.
 (function () {
-  if (window.__jqSelectMenu) return;
-  window.__jqSelectMenu = true;
+  if (window.__jvSelectMenu) return;
+  window.__jvSelectMenu = true;
 
-  var MENU_ID = 'jq-select-menu';
+  var MENU_ID = 'jv-select-menu';
   var openedAt = 0;
 
   function closeMenu() {
@@ -136,7 +136,7 @@
   function leaveTextField() {
     var active = document.activeElement;
     if (active && active.matches && active.matches('input, textarea, [contenteditable=""], [contenteditable="true"]')) {
-      console.log('JellyQuest: leaving ' + active.tagName + ', keyboard closes');
+      console.log('JellyVRin: leaving ' + active.tagName + ', keyboard closes');
       active.blur();
     }
   }
@@ -153,7 +153,7 @@
   // Trace for diagnosing taps on the request button of search results
   window.addEventListener('click', function (event) {
     var button = event.target.closest && event.target.closest('.jellyseerr-request-button');
-    if (button) console.log('JellyQuest: request button clicked (trusted=' + event.isTrusted + ')');
+    if (button) console.log('JellyVRin: request button clicked (trusted=' + event.isTrusted + ')');
   }, true);
 
   // 3. Playback request. The audio and subtitle tracks chosen on the page travel in the body of
@@ -162,9 +162,9 @@
   var PLAYBACK_INFO = /\/Items\/[0-9a-fA-F-]{32,36}\/PlaybackInfo/;
   function reportPlayback(url, body) {
     try {
-      if (!window.JQBridge || typeof body !== 'string' || !PLAYBACK_INFO.test(String(url))) return;
-      window.JQBridge.playbackInfo(String(url), body);
-    } catch (e) { console.log('JellyQuest: playback body not reported: ' + e); }
+      if (!window.JVBridge || typeof body !== 'string' || !PLAYBACK_INFO.test(String(url))) return;
+      window.JVBridge.playbackInfo(String(url), body);
+    } catch (e) { console.log('JellyVRin: playback body not reported: ' + e); }
   }
   if (window.fetch) {
     var realFetch = window.fetch;
@@ -179,13 +179,13 @@
   var realOpen = XMLHttpRequest.prototype.open;
   var realSend = XMLHttpRequest.prototype.send;
   XMLHttpRequest.prototype.open = function (method, url) {
-    this.__jqUrl = url;
+    this.__jvUrl = url;
     return realOpen.apply(this, arguments);
   };
   XMLHttpRequest.prototype.send = function (body) {
-    reportPlayback(this.__jqUrl, body);
+    reportPlayback(this.__jvUrl, body);
     return realSend.apply(this, arguments);
   };
 
-  console.log('JellyQuest: page tweaks installed');
+  console.log('JellyVRin: page tweaks installed');
 })();
