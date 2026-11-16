@@ -190,7 +190,6 @@ class FilmWatcher(
         private const val TAG = "VirtualMonitor"
         private const val SAMPLE_W = 256
         private const val SAMPLE_H = 144
-        private const val INTERVAL_MS = 125L
         private const val SLOW_DOWN_AFTER = 20
         private const val SLOW_INTERVAL_MS = 1000L
     }
@@ -203,6 +202,9 @@ class FilmWatcher(
     private var failures = 0
     private var loggedSuccess = false
     @Volatile private var running = false
+
+    /** The time between two readings of the picture. */
+    @Volatile var intervalMs = 125L
 
     fun start() {
         if (running) return
@@ -222,7 +224,7 @@ class FilmWatcher(
     }
 
     private fun scheduleNext() {
-        if (running) handler?.postDelayed(::capture, if (failures >= SLOW_DOWN_AFTER) SLOW_INTERVAL_MS else INTERVAL_MS)
+        if (running) handler?.postDelayed(::capture, if (failures >= SLOW_DOWN_AFTER) SLOW_INTERVAL_MS else intervalMs)
     }
 
     private fun capture() {

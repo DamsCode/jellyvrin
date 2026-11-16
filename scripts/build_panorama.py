@@ -2,9 +2,11 @@
 # ABOUTME: Reuses build_theater.py's geometry helpers, materials and bake: the screen's light is baked into texture atlases.
 """
     blender --background --factory-startup --python scripts/build_panorama.py -- \
-        [--atlas-scale 0.5] [--bake-samples 256] [--verify OUT_DIR]
+        [--variant lit|movie] [--atlas-scale 0.5] [--bake-samples 256] [--verify OUT_DIR]
 
-Writes assets/cinema_panorama.glb and copies it to the app's assets.
+Writes assets/cinema_panorama.glb (--variant lit: the coloured, bright hall shown in menus and on pauses) or
+assets/cinema_panorama_movie.glb (--variant movie, the default: the dark hall shown while a film plays) and copies it
+to the app's assets.
 
 Same conventions as scripts/build_theater.py: the screen wall is at Y=0, the room extends +Y to 30 m,
 X is sideways, Z up, the ceiling is at 10 m, and the seat rows are the Multiplex's, so that the
@@ -38,8 +40,7 @@ Geo = bt.Geo
 ASSET_DIR = bt.ASSET_DIR
 FLAT_DIR = os.path.join(ASSET_DIR, "panorama")
 bt.ATLAS_DIR = os.path.join(ASSET_DIR, "panorama_v2")
-bt.GLB_OUTPUT = os.path.join(ASSET_DIR, "cinema_panorama.glb")
-bt.APP_GLB = os.path.normpath(os.path.join(SCRIPT_DIR, "..", "app", "src", "main", "assets", "cinema_panorama.glb"))
+# bt.GLB_OUTPUT and bt.APP_GLB are set by apply_variant()
 
 HALF_W = 8.5
 DEPTH = 30.0
@@ -115,6 +116,27 @@ def satin(mat, roughness, specular):
 LEVEL = 0.45        # how much of the hall's light is kept: the same brightness as level 3 of the Multiplex
 BRIGHT = 2.3        # the hall is dark, but its surfaces must still show their material
 
+# Two versions of the hall, like the Multiplex's: the lit one is shown between films (menus, pauses), the "movie" one,
+# dark and blue, while a film plays. "movie" reproduces cinema_panorama_movie.glb exactly.
+VARIANT = "movie"
+VARIANT_FILES = {"movie": "cinema_panorama_movie.glb", "lit": "cinema_panorama.glb"}
+LIT_LEVEL, LIT_BRIGHT = 1.0, 5.0
+LIT_POWER = 0.63        # what multiplies the power of every light of the lit hall
+
+
+def pick(movie, lit):
+    """A value that differs between the two versions."""
+    return lit if VARIANT == "lit" else movie
+
+
+def apply_variant(name):
+    global VARIANT, LEVEL, BRIGHT
+    VARIANT = name
+    if name == "lit":
+        LEVEL, BRIGHT = LIT_LEVEL, LIT_BRIGHT
+    bt.GLB_OUTPUT = os.path.join(ASSET_DIR, VARIANT_FILES[name])
+    bt.APP_GLB = os.path.normpath(os.path.join(SCRIPT_DIR, "..", "app", "src", "main", "assets", VARIANT_FILES[name]))
+
 
 def B(rgb):
     return tuple(min(1.0, v * BRIGHT) for v in rgb)
@@ -126,18 +148,26 @@ def emit(name, colour, strength):
 
 def build_materials():
     m = {}
-    m["carpet"] = bt.mat_fabric("Carpet", "texture_floor_carpet.png", 1.1, B((0.004, 0.005, 0.012)), B((0.026, 0.032, 0.062)))
-    m["runner"] = bt.mat_flat("Runner", B((0.012, 0.014, 0.030)))
+    # The lit hall has colour of its own: a plum carpet, teal walls, wine-red seats; the lights add to it
+    m["carpet"] = bt.mat_fabric("Carpet", "texture_floor_carpet.png", 1.1,
+                                B(pick((0.004, 0.005, 0.012), (0.012, 0.004, 0.020))),
+                                B(pick((0.026, 0.032, 0.062), (0.040, 0.014, 0.060))))
+    m["runner"] = bt.mat_flat("Runner", B(pick((0.012, 0.014, 0.030), (0.030, 0.012, 0.040))))
     m["riser"] = bt.mat_noise("Riser", B((0.008, 0.006, 0.006)), B((0.024, 0.018, 0.016)), 3.0, stretch=(14.0, 14.0, 0.9))
-    m["wall_fabric"] = bt.mat_fabric("WallFabric", "texture_wall_fabric.png", 0.55, B((0.006, 0.007, 0.013)), B((0.034, 0.040, 0.066)))
-    m["pilaster"] = bt.mat_fabric("Pilaster", "texture_wall_fabric.png", 0.4, B((0.010, 0.010, 0.014)), B((0.045, 0.047, 0.060)))
+    m["wall_fabric"] = bt.mat_fabric("WallFabric", "texture_wall_fabric.png", 0.55,
+                                     B(pick((0.006, 0.007, 0.013), (0.006, 0.018, 0.026))),
+                                     B(pick((0.034, 0.040, 0.066), (0.020, 0.062, 0.082))))
+    m["pilaster"] = bt.mat_fabric("Pilaster", "texture_wall_fabric.png", 0.4,
+                                  B(pick((0.010, 0.010, 0.014), (0.012, 0.016, 0.026))),
+                                  B(pick((0.045, 0.047, 0.060), (0.040, 0.052, 0.080))))
     m["wood"] = bt.mat_noise("Ebony", B((0.010, 0.007, 0.005)), B((0.050, 0.030, 0.020)), 3.0, stretch=(14.0, 14.0, 0.9))
     m["wood_floor"] = satin(bt.mat_noise("StageWood", B((0.012, 0.008, 0.007)), B((0.04, 0.026, 0.018)), 3.0,
                                          stretch=(1.2, 14.0, 14.0)), 0.30, 0.45)
     m["steel"] = satin(bt.mat_flat("Steel", (0.34, 0.35, 0.38)), 0.35, 0.6)
     m["black"] = bt.mat_flat("BlackMasking", (0.004, 0.004, 0.005))
     m["front_wall"] = satin(bt.mat_flat("FrontWall", B((0.012, 0.012, 0.016))), 0.35, 0.5)
-    m["seat_velvet"] = satin(bt.mat_noise("SeatLeather", B((0.010, 0.012, 0.028)), B((0.034, 0.040, 0.078)), 70.0), 0.45, 0.5)
+    m["seat_velvet"] = satin(bt.mat_noise("SeatLeather", B(pick((0.010, 0.012, 0.028), (0.026, 0.006, 0.012))),
+                                          B(pick((0.034, 0.040, 0.078), (0.060, 0.012, 0.028))), 70.0), 0.45, 0.5)
     m["seat_shell"] = bt.mat_flat("SeatShell", B((0.030, 0.030, 0.042)))
     m["seat_arm"] = bt.mat_flat("SeatArm", B((0.018, 0.018, 0.024)))
     m["seat_hole"] = bt.mat_flat("SeatCupHole", (0.003, 0.003, 0.003))
@@ -148,13 +178,13 @@ def build_materials():
     m["speaker_grille"] = mat_grille("SpeakerGrille", B((0.010, 0.010, 0.012)), B((0.045, 0.046, 0.054)), 90.0)
     m["door_metal"] = satin(bt.mat_flat("DoorMetal", B((0.06, 0.065, 0.08))), 0.4, 0.5)
     # What gives off light in the room: dim, because the house lights are down
-    m["led_step"] = emit("StepLed", (0.45, 0.70, 1.0), 1.6)
+    m["led_step"] = emit("StepLed", pick((0.45, 0.70, 1.0), (0.10, 0.85, 1.0)), pick(1.6, 5.0))
     m["led_cove"] = emit("CoveLed", (0.45, 0.65, 1.0), 0.30)
-    m["downlight"] = emit("Downlight", (0.85, 0.9, 1.0), 0.10)
+    m["downlight"] = emit("Downlight", pick((0.85, 0.9, 1.0), (1.0, 0.85, 0.65)), pick(0.10, 6.0))
     m["exit_green"] = emit("ExitGreen", (0.05, 0.75, 0.25), 0.8)
     m["exit_white"] = emit("ExitWhite", (0.9, 0.95, 1.0), 0.5)
-    m["booth_glass"] = emit("BoothGlass", (0.20, 0.32, 0.70), 0.18)
-    m["rim_led"] = emit("StageLip", (0.45, 0.70, 1.0), 0.5)
+    m["booth_glass"] = emit("BoothGlass", pick((0.20, 0.32, 0.70), (0.55, 0.20, 0.90)), pick(0.18, 1.5))
+    m["rim_led"] = emit("StageLip", pick((0.45, 0.70, 1.0), (1.0, 0.15, 0.70)), pick(0.5, 5.0))
     # Live material: set by the app (not baked)
     m["seat_rim"] = REG["Seat_Rim"]
     return m
@@ -422,7 +452,46 @@ def build_seat_rims(mats):
 
 # ── Lights for the bake ────────────────────────────────────────────
 
+def build_lit_lights():
+    """The house lights: warm downlights, and coloured washes that rake the walls (magenta on the left, cyan on the right,
+    amber at the back, violet at the front)."""
+    def add(name, kind, loc, direction, energy, colour, **kw):
+        return bt._add_light(name, kind, loc, direction, energy * LIT_POWER, colour, **kw)
+
+    warm = (1.0, 0.84, 0.64)
+    magenta, cyan, amber, violet = (1.0, 0.16, 0.62), (0.08, 0.78, 1.0), (1.0, 0.66, 0.34), (0.62, 0.22, 1.0)
+    # Downlights between the beams, in two lines
+    for i in range(9):
+        y = 3.0 * (i + 1) + 1.5
+        for x in (-3.6, 3.6):
+            add(f"Down_{i}_{int(x)}", "AREA", (x, y, CEIL - 0.2), (0, 0, -1), 70.0, warm, shape="RECTANGLE", size=0.5, size_y=0.5)
+    # Raking washes up the side walls, a metre above the aisle's steps (the floor rises towards the back)
+    for s, colour in ((-1, magenta), (1, cyan)):
+        for i in range(8):
+            y = 2.5 + 3.4 * i
+            floor = max(0.0, (y - TREAD0) / PITCH) * RISE
+            add(f"Wash_{'P' if s > 0 else 'M'}_{i}", "AREA", (s * (HALF_W - 0.9), y, floor + 1.0),
+                (s * 0.55, 0, 1.0), 230.0, colour, shape="RECTANGLE", size=2.4, size_y=0.4)
+    # Up-lights under the ceiling so that it carries the colours too
+    for i in range(5):
+        y = 3.0 + 5.4 * i
+        for x, colour in ((-5.2, magenta), (0.0, (1.0, 0.7, 0.5)), (5.2, cyan)):
+            add(f"Up_{i}_{int(x)}", "AREA", (x, y, CEIL - 1.1), (0, 0, 1.0), 55.0, colour, shape="RECTANGLE", size=1.6, size_y=0.5)
+    # The back wall and the front wall
+    for x in (-5.0, 0.0, 5.0):
+        add(f"Wash_Back_{int(x)}", "AREA", (x, DEPTH - 2.2, 9.2), (0, 1.0, -0.45), 150.0, amber, shape="RECTANGLE", size=3.0, size_y=0.4)
+    for x in (-5.5, 5.5):
+        add(f"Wash_Front_{int(x)}", "AREA", (x, 2.4, 9.3), (0, -1.0, -0.40), 200.0, violet, shape="RECTANGLE", size=3.0, size_y=0.4)
+    # A faint fill so that nothing bakes black, and the glow of the (menu on the) screen
+    add("HouseFill", "AREA", (0, 15.0, CEIL - 0.5), (0, 0, -1), 160.0, (0.9, 0.92, 1.0), shape="RECTANGLE", size=14.0, size_y=26.0)
+    add("Screen", "AREA", (0, 0.3, (SCREEN_Z0 + SCREEN_Z1) / 2), (0, 1, 0), 120.0, (0.85, 0.9, 1.0), shape="RECTANGLE",
+        size=2 * SCREEN_HALF_W, size_y=SCREEN_Z1 - SCREEN_Z0)
+
+
 def build_lights():
+    if VARIANT == "lit":
+        build_lit_lights()
+        return
     add = bt._add_light
     cool = (0.80, 0.88, 1.0)
     # The picture's own light spilling into the room
@@ -463,6 +532,11 @@ def make_scene():
         "Ceiling": build_ceiling().build(mats),
     }
     live = [build_seat_rims(mats), build_panels(+1), build_panels(-1)] + build_light_panels()
+    if VARIANT == "lit":
+        # The live parts are drawn by the app, not baked: they must not block the light on its way to the walls
+        # (Glow_WallL/R stand a hand's breadth in front of them). The dark version still has them in the way.
+        for obj in live:
+            obj.visible_shadow = obj.visible_diffuse = obj.visible_glossy = obj.visible_transmission = False
     build_lights()
     return objs, live
 
@@ -518,10 +592,12 @@ def verify(out_dir):
 
 def main():
     a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    opt = {"atlas_scale": 0.5, "bake_samples": 256, "verify": None}
+    opt = {"atlas_scale": 0.5, "bake_samples": 256, "verify": None, "variant": "movie"}
     i = 0
     while i < len(a):
-        if a[i] == "--atlas-scale":
+        if a[i] == "--variant":
+            opt["variant"] = a[i + 1]; i += 2
+        elif a[i] == "--atlas-scale":
             opt["atlas_scale"] = float(a[i + 1]); i += 2
         elif a[i] == "--bake-samples":
             opt["bake_samples"] = int(a[i + 1]); i += 2
@@ -530,6 +606,8 @@ def main():
         else:
             i += 1
     t0 = time.time()
+    apply_variant(opt["variant"])
+    log(f"Variant: {VARIANT} -> {bt.GLB_OUTPUT}")
     bt.use_gpu()
     objs, live = make_scene()
     log("Unwrapping lightmap UVs...")

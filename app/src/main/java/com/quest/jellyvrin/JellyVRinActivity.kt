@@ -838,6 +838,10 @@ class JellyVRinActivity : AppSystemActivity() {
     if (::jellyfinWeb.isInitialized) jellyfinWeb.setDim(options.menuBrightness.dim)
     roomLights.haloGain = options.haloGain
     roomLights.waveGain = options.waveGain
+    roomLights.flashGain = options.flashGain
+    roomLights.waveSpeed = options.waveSpeed.factor
+    filmWatcher.intervalMs = options.colourRefresh.intervalMs
+    roomLights.easePerSecond = options.colourRefresh.perSecond.toFloat()
     roomLights.reactToSound = options.reactToSound
     // Turned off while paused: bring the room back to its film lighting; turned on: re-evaluate
     if (!options.pauseLights && filmActive) setHouseLights(on = false)

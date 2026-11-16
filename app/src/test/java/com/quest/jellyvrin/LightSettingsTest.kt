@@ -44,6 +44,44 @@ class LightSettingsTest {
     }
 
     @Test
+    fun `the wave speed is x10 by default, is remembered, and an unknown one falls back to it`() {
+        assertEquals(WaveSpeed.X10, LightSettings(prefs).options.waveSpeed)
+        assertEquals(10f, WaveSpeed.X10.factor, 0f)
+        assertEquals(20f, WaveSpeed.X20.factor, 0f)
+        val settings = LightSettings(prefs)
+        settings.options = LightOptions(waveSpeed = WaveSpeed.X20)
+        assertEquals(WaveSpeed.X20, LightSettings(prefs).options.waveSpeed)
+        // a choice saved when the list was longer (x1, x2, x4...) may be out of range now
+        store[LightSettings.KEY_WAVE_SPEED] = 99
+        assertEquals(WaveSpeed.X10, LightSettings(prefs).options.waveSpeed)
+        // slowest to fastest
+        assertTrue(WaveSpeed.values().map { it.factor }.zipWithNext().all { (a, b) -> a < b })
+    }
+
+    @Test
+    fun `the colours are read sixteen times a second by default, and the choice is remembered`() {
+        assertEquals(ColourRefresh.R16, LightSettings(prefs).options.colourRefresh)
+        assertEquals(125L, ColourRefresh.R8.intervalMs)
+        assertEquals(62L, ColourRefresh.R16.intervalMs)
+        assertEquals(33L, ColourRefresh.R30.intervalMs)
+        LightSettings(prefs).options = LightOptions(colourRefresh = ColourRefresh.R30)
+        assertEquals(ColourRefresh.R30, LightSettings(prefs).options.colourRefresh)
+        store[LightSettings.KEY_REFRESH] = 77
+        assertEquals(ColourRefresh.R16, LightSettings(prefs).options.colourRefresh)
+    }
+
+    @Test
+    fun `flashes on the walls need only the reaction to sound, not the wave`() {
+        val waveOff = LightOptions(wave = false, reactToSound = true)
+        assertEquals(0f, waveOff.waveGain, 0f)
+        assertTrue(waveOff.flashGain > 0f)
+        assertEquals(0f, LightOptions(wave = false, reactToSound = false).flashGain, 0f)
+        assertEquals(0f, LightOptions(wave = true, reactToSound = false).flashGain, 0f)
+        assertTrue(LightOptions(reactToSound = true, intensity = LightIntensity.STRONG).flashGain >
+            LightOptions(reactToSound = true, intensity = LightIntensity.SOFT).flashGain)
+    }
+
+    @Test
     fun `an unknown intensity falls back to normal`() {
         store[LightSettings.KEY_INTENSITY] = 42
         assertEquals(LightIntensity.NORMAL, LightSettings(prefs).options.intensity)

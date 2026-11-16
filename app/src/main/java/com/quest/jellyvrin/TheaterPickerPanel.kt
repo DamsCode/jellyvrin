@@ -2,6 +2,8 @@ package com.quest.jellyvrin
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -19,6 +21,7 @@ import androidx.compose.ui.unit.dp
  * Room, screen and audio options, for the settings panel: three cards, one under the
  * other. No outer wrapper or background: the host provides them.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TheaterPickerContent(
     currentScreen: ScreenConfig,
@@ -102,7 +105,7 @@ fun TheaterPickerContent(
         )
         NeonSwitchRow(
             label = "React to sound and cuts",
-            hint = "The wave flashes on a cut or a bass beat",
+            hint = "The walls and ceiling flash on a cut or a bass beat, even with the wave off",
             checked = lightOptions.reactToSound,
             onChange = { onLightOptionsChanged(lightOptions.copy(reactToSound = it)) },
         )
@@ -122,6 +125,39 @@ fun TheaterPickerContent(
                     label = level.label,
                     selected = lightOptions.menuBrightness == level,
                     onClick = { onLightOptionsChanged(lightOptions.copy(menuBrightness = level)) },
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(text = "Wave speed", style = Neon.Body)
+        Text(text = "How fast the film's colour travels along the walls and side screens", style = Neon.Hint)
+        Spacer(modifier = Modifier.height(8.dp))
+        // Six choices: they wrap onto a second line when the panel is narrow
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            WaveSpeed.values().forEach { speed ->
+                SegChip(
+                    label = speed.label,
+                    selected = lightOptions.waveSpeed == speed,
+                    onClick = { onLightOptionsChanged(lightOptions.copy(waveSpeed = speed)) },
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(text = "Colour refresh", style = Neon.Body)
+        Text(text = "How often the picture's colours are read: smoother, but warmer headset", style = Neon.Hint)
+        Spacer(modifier = Modifier.height(8.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ColourRefresh.values().forEach { refresh ->
+                SegChip(
+                    label = refresh.label,
+                    selected = lightOptions.colourRefresh == refresh,
+                    onClick = { onLightOptionsChanged(lightOptions.copy(colourRefresh = refresh)) },
                 )
             }
         }

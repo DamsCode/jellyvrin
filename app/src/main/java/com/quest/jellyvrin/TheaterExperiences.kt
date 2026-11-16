@@ -124,7 +124,9 @@ val THEATER_EXPERIENCES = listOf(
             SeatPosition("Middle", 14.63f, riserHeightM = 2.0475f),
             SeatPosition("Back", 18.91f, riserHeightM = 2.9575f),
         ),
+        // Coloured and bright between films (menus, pauses); its dark twin while a film plays
         environmentAsset = "cinema_panorama.glb",
+        movieEnvironmentAsset = "cinema_panorama_movie.glb",
         glow = ScreenGlow.PANORAMA,
         rows = RowLayout(firstRowDistanceM = 5.0f, pitchM = 1.07f, riseM = 0.2275f, count = 19),
     ),

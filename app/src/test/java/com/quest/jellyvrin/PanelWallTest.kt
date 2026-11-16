@@ -74,6 +74,23 @@ class PanelWallTest {
     }
 
     @Test
+    fun `while a film plays the windows look like glass, darker at the edges and with a glint in the corner`() {
+        val h = PanelWall.newHistory()
+        for (i in 0..20) h.add(i * 0.1f, edge(1f, 1f, 1f), edge(1f, 1f, 1f))
+        val pixels = PanelWall.pixels(h, 2f, spec, true, picture, shape, 1f)
+        // along the bottom of the first window, away from the glint: the middle beats the edge
+        val bottom = (spec.rows - 1) * spec.textureW
+        assertTrue("edge ${red(pixels[bottom])} middle ${red(pixels[bottom + spec.columns / 2])}",
+            red(pixels[bottom + spec.columns / 2]) > red(pixels[bottom]) + 20)
+        // near the top left corner of the window the glint lifts the picture's colour: brighter than lower down, at
+        // the same distance from the edge
+        val corner = (spec.rows / 10) * spec.textureW + spec.columns / 5
+        val lower = (spec.rows / 2) * spec.textureW + spec.columns / 5
+        assertTrue("corner ${red(pixels[corner])} lower ${red(pixels[lower])}", red(pixels[corner]) > red(pixels[lower]))
+        // while a black picture gets no glint at all (see "no light and no history give black screens")
+    }
+
+    @Test
     fun `time going backward starts the history afresh`() {
         val h = PanelWall.newHistory()
         h.add(10f, edge(1f, 0f, 0f), edge(1f, 0f, 0f))
@@ -90,6 +107,32 @@ class PanelWallTest {
         assertTrue(last < 30f)
         assertTrue(spec.pitchM > spec.widthM)
         assertEquals(spec.panels * spec.columns, spec.textureW)
+    }
+
+    private fun green(p: Int) = (p shr 8) and 0xFF
+
+    @Test
+    fun `with the house lights up the walls carry colours of their own, cyan on one side and magenta on the other`() {
+        val plus = PanelWall.idlePixels(spec, 3f, plusWall = true)
+        val minus = PanelWall.idlePixels(spec, 3f, plusWall = false)
+        assertEquals(spec.textureW * spec.textureH, plus.size)
+        for (panel in 0 until spec.panels) {
+            val p = middle(plus, panel)
+            val m = middle(minus, panel)
+            assertTrue("plus panel $panel: blue ${blue(p)} red ${red(p)}", blue(p) > red(p) && blue(p) > 60)
+            assertTrue("minus panel $panel: red ${red(m)} green ${green(m)}", red(m) > green(m) && red(m) > 40)
+        }
+    }
+
+    @Test
+    fun `the resting colours drift with time and never go black`() {
+        val now = PanelWall.idlePixels(spec, 0f, plusWall = true)
+        val later = PanelWall.idlePixels(spec, 6f, plusWall = true)
+        assertTrue(now.indices.any { now[it] != later[it] })
+        for (t in listOf(0f, 2f, 5f, 9f)) {
+            val pixels = PanelWall.idlePixels(spec, t, plusWall = false)
+            assertTrue("at $t s", pixels.all { maxOf(red(it), green(it), blue(it)) > 20 })
+        }
     }
 
     @Test
