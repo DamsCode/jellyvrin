@@ -65,8 +65,13 @@ class JellyfinWebPanel(
 
         private val PLAYBACK_INFO_PATH =
             Regex("/Items/([0-9a-fA-F]{32}|[0-9a-fA-F-]{36})/PlaybackInfo/?$", RegexOption.IGNORE_CASE)
+        private val ITEM_ID_IN_PATH =
+            Regex("/?Items/([0-9a-fA-F]{32}|[0-9a-fA-F-]{36})/PlaybackInfo", RegexOption.IGNORE_CASE)
         private val TOKEN_IN_HEADER = Regex("Token=\"([^\"]+)\"")
         private const val TICKS_PER_MS = 10_000L
+
+        /** A request body older than this is not the one of the playback being answered. */
+        private const val PAGE_CHOICE_MAX_AGE_MS = 15_000L
 
         /**
          * The page to show again after a film: wherever the user pressed Play, unless
@@ -168,6 +173,31 @@ class JellyfinWebPanel(
     // How much the page is darkened (0 = not at all): it is bright against a dark room
     private var dimAmount = 0f
 
+    /** The tracks the page asked for, read from the body of its playback request. */
+    private data class PageChoice(val itemId: String, val audio: Int?, val subtitle: Int?, val at: Long)
+
+    @Volatile private var pageChoice: PageChoice? = null
+
+    /** Receives the body of the page's playback request (see assets/page_tweaks.js). */
+    private inner class PageBridge {
+        @android.webkit.JavascriptInterface
+        fun playbackInfo(url: String, body: String) {
+            try {
+                val json = JSONObject(body)
+                fun index(key: String) = if (json.has(key) && !json.isNull(key)) json.optInt(key, Int.MIN_VALUE)
+                    .takeIf { it != Int.MIN_VALUE } else null
+                val audio = index("AudioStreamIndex")
+                val subtitle = index("SubtitleStreamIndex")
+                Log.i(TAG, "Jellyfin web UI: the page asks for audio=$audio subtitle=$subtitle")
+                // The address may be relative: the item's id is what identifies the request
+                val id = ITEM_ID_IN_PATH.find(url)?.groupValues?.get(1)?.replace("-", "")?.lowercase() ?: return
+                pageChoice = PageChoice(id, audio, subtitle, System.currentTimeMillis())
+            } catch (e: Exception) {
+                Log.w(TAG, "Jellyfin web UI: unreadable playback request body: ${e.message}")
+            }
+        }
+    }
+
     /** Darken the web page by [dim] (0..1); remembered for a page that is created later. */
     fun setDim(dim: Float) {
         dimAmount = dim
@@ -198,6 +228,7 @@ class JellyfinWebPanel(
             null
         }
         view.setBackgroundColor(Color.rgb(16, 16, 16))
+        view.addJavascriptInterface(PageBridge(), "JQBridge")
         view.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -337,6 +368,8 @@ class JellyfinWebPanel(
         }
 
         val match = PLAYBACK_INFO_PATH.find(path) ?: return null
+        Log.i(TAG, "Jellyfin web UI: PlaybackInfo ${request.method} " +
+            (url.query ?: "").replace(Regex("(?i)(api_key|apikey)=[^&]*"), "$1=…"))
         if (!request.method.equals("POST", ignoreCase = true)) return null
         if (queryParam(url, "IsPlayback").equals("false", ignoreCase = true)) return null
         val itemId = parseItemId(match.groupValues[1]) ?: return null
@@ -347,11 +380,17 @@ class JellyfinWebPanel(
             tokenFromHeaders(request.requestHeaders)?.let { token ->
                 jellyfinClient.adoptSession(token, queryParam(url, "UserId"))
             }
+            // Recent web clients put the chosen tracks in the request body, not in its address
+            val fromBody = pageChoice?.takeIf {
+                it.itemId == itemId.toString().replace("-", "").lowercase() &&
+                    System.currentTimeMillis() - it.at < PAGE_CHOICE_MAX_AGE_MS
+            }
+            pageChoice = null
             val target = runBlocking {
                 jellyfinClient.resolvePlayback(
                     itemId,
-                    queryParam(url, "AudioStreamIndex")?.toIntOrNull(),
-                    queryParam(url, "SubtitleStreamIndex")?.toIntOrNull(),
+                    queryParam(url, "AudioStreamIndex")?.toIntOrNull() ?: fromBody?.audio,
+                    queryParam(url, "SubtitleStreamIndex")?.toIntOrNull() ?: fromBody?.subtitle,
                 )
             }
             if (target == null || !target.isVideo) return null

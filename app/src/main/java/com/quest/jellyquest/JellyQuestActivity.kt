@@ -410,6 +410,12 @@ class JellyQuestActivity : AppSystemActivity() {
               }
             }
           }
+          "subtitle" -> {
+            // A line on the subtitle strip, to see whether it shows at all (pause the film first)
+            val text = intent.getStringExtra("text") ?: "TEST SOUS-TITRE"
+            Log.i(TAG, "DEBUG subtitle: '$text' filmActive=$filmActive")
+            showSubtitle(text, null)
+          }
           else -> Log.w(TAG, "DEBUG: unknown cmd")
         }
       }
@@ -1623,7 +1629,7 @@ class JellyQuestActivity : AppSystemActivity() {
               val screen = theaterState.value.screen
               val width = screen.widthM * SubtitleLayout.WIDTH_RATIO
               val height = screen.heightM * SubtitleLayout.HEIGHT_RATIO
-              UIPanelSettings(
+              val strip = UIPanelSettings(
                   shape =
                       if (screenCurved.value) {
                         CylinderShapeOptions(
@@ -1632,8 +1638,18 @@ class JellyQuestActivity : AppSystemActivity() {
                         QuadShapeOptions(width = width, height = height)
                       },
                   style = PanelStyleOptions(themeResourceId = R.style.PanelAppThemeTransparent),
-                  display = DpPerMeterDisplayOptions(dpPerMeter = SubtitleLayout.WIDTH_DP / width),
+                  display = DpPerMeterDisplayOptions(
+                      dpPerMeter = SubtitleLayout.WIDTH_DP / width, resolutionScale = SubtitleLayout.RESOLUTION_SCALE),
+                  rendering = com.meta.spatial.toolkit.UIPanelRenderOptions(
+                      if (SubtitleLayout.DRAW_IN_SCENE) {
+                        // Drawn in the scene: always above the film, but resampled, so soft edges
+                        com.meta.spatial.toolkit.PanelRenderMode.Mesh()
+                      } else {
+                        com.meta.spatial.toolkit.PanelRenderMode.Layer(
+                            com.meta.spatial.runtime.PanelShapeLayerBlendType.ALPHA_BLEND, false, null)
+                      }),
               )
+              if (SubtitleLayout.DRAW_IN_SCENE) strip else AboveFilm(strip)
             },
         ),
         // Settings panel: server connection, theater and seat, audio (X button)

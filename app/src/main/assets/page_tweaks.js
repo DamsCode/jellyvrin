@@ -156,5 +156,36 @@
     if (button) console.log('JellyQuest: request button clicked (trusted=' + event.isTrusted + ')');
   }, true);
 
+  // 3. Playback request. The audio and subtitle tracks chosen on the page travel in the body of
+  //    the "PlaybackInfo" request, which the app cannot read when it answers that request. The
+  //    body is handed to the app just before the request leaves.
+  var PLAYBACK_INFO = /\/Items\/[0-9a-fA-F-]{32,36}\/PlaybackInfo/;
+  function reportPlayback(url, body) {
+    try {
+      if (!window.JQBridge || typeof body !== 'string' || !PLAYBACK_INFO.test(String(url))) return;
+      window.JQBridge.playbackInfo(String(url), body);
+    } catch (e) { console.log('JellyQuest: playback body not reported: ' + e); }
+  }
+  if (window.fetch) {
+    var realFetch = window.fetch;
+    window.fetch = function (input, init) {
+      try {
+        var url = typeof input === 'string' ? input : (input && input.url);
+        reportPlayback(url, init && init.body);
+      } catch (e) { /* the request goes on regardless */ }
+      return realFetch.apply(this, arguments);
+    };
+  }
+  var realOpen = XMLHttpRequest.prototype.open;
+  var realSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function (method, url) {
+    this.__jqUrl = url;
+    return realOpen.apply(this, arguments);
+  };
+  XMLHttpRequest.prototype.send = function (body) {
+    reportPlayback(this.__jqUrl, body);
+    return realSend.apply(this, arguments);
+  };
+
   console.log('JellyQuest: page tweaks installed');
 })();

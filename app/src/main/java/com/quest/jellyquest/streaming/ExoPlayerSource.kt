@@ -188,6 +188,12 @@ class ExoPlayerSource(context: Context) : StreamSource {
                             "${f.width}x${f.height}. Decoders: ${describeVideoDecoders(f)}"
                     }
                 }
+                tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.forEachIndexed { n, group ->
+                    val f = group.getTrackFormat(0)
+                    Log.i(TAG, "Text track #$n: mime=${f.sampleMimeType} codecs=${f.codecs} " +
+                        "lang=${f.language} label=${f.label} supported=${group.isTrackSupported(0)} " +
+                        "selected=${group.isSelected}")
+                }
                 val audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
                 for (group in audioGroups) {
                     for (i in 0 until group.length) {

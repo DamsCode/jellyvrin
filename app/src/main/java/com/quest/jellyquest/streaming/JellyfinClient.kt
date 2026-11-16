@@ -460,8 +460,11 @@ class JellyfinClient(private val context: Context) {
                         label = s.title ?: s.displayTitle,
                     )
                 }
+                // When the web client names no track, the server's choice for this user applies
+                // (their subtitle mode and language, or the file's default track), as for audio.
                 // -1 is the web client's way of saying "no subtitles"
-                val subtitleOrdinal = requestedSubtitleIndex?.takeIf { it >= 0 }?.let { index ->
+                val wantedSubtitle = requestedSubtitleIndex ?: source?.defaultSubtitleStreamIndex
+                val subtitleOrdinal = wantedSubtitle?.takeIf { it >= 0 }?.let { index ->
                     val inFile = internalSubs.indexOfFirst { it.index == index }
                     val beside = externalSubs.indexOfFirst { it.index == index }
                     when {
@@ -470,6 +473,11 @@ class JellyfinClient(private val context: Context) {
                         else -> null
                     }
                 }
+                Log.i(TAG, "Subtitles of '${dto.name}': requested=$requestedSubtitleIndex serverDefault=${source?.defaultSubtitleStreamIndex} -> ordinal=$subtitleOrdinal; " +
+                    "${subs.size} stream(s): " + subs.joinToString(" | ") { s ->
+                        "#${s.index} ${s.codec} lang=${s.language} title=${s.title} " +
+                            "ext=${s.isExternal} text=${s.isTextSubtitleStream} default=${s.isDefault} forced=${s.isForced}"
+                    })
                 val episode = if (dto.seriesName != null) {
                     val number = listOfNotNull(
                         dto.parentIndexNumber?.let { "S%02d".format(it) },
