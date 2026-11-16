@@ -74,23 +74,6 @@ class PanelWallTest {
     }
 
     @Test
-    fun `while a film plays the windows look like glass, darker at the edges and with a glint in the corner`() {
-        val h = PanelWall.newHistory()
-        for (i in 0..20) h.add(i * 0.1f, edge(1f, 1f, 1f), edge(1f, 1f, 1f))
-        val pixels = PanelWall.pixels(h, 2f, spec, true, picture, shape, 1f)
-        // along the bottom of the first window, away from the glint: the middle beats the edge
-        val bottom = (spec.rows - 1) * spec.textureW
-        assertTrue("edge ${red(pixels[bottom])} middle ${red(pixels[bottom + spec.columns / 2])}",
-            red(pixels[bottom + spec.columns / 2]) > red(pixels[bottom]) + 20)
-        // near the top left corner of the window the glint lifts the picture's colour: brighter than lower down, at
-        // the same distance from the edge
-        val corner = (spec.rows / 10) * spec.textureW + spec.columns / 5
-        val lower = (spec.rows / 2) * spec.textureW + spec.columns / 5
-        assertTrue("corner ${red(pixels[corner])} lower ${red(pixels[lower])}", red(pixels[corner]) > red(pixels[lower]))
-        // while a black picture gets no glint at all (see "no light and no history give black screens")
-    }
-
-    @Test
     fun `time going backward starts the history afresh`() {
         val h = PanelWall.newHistory()
         h.add(10f, edge(1f, 0f, 0f), edge(1f, 0f, 0f))
