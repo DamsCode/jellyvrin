@@ -79,6 +79,9 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
     /** How fast the film's colour crosses the room, as a multiple of the room's own speed. */
     var waveSpeed = 1f
 
+    /** The side screens carry the picture's edges on as an image, not as colours that travel along the wall. */
+    var sidePictures = false
+
     /** How quickly the lights follow a new reading of the picture: about as many times a second as it is read. */
     var easePerSecond = EASE_PER_SECOND
 
@@ -362,6 +365,21 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
 
     private fun paintPanels(room: Bound, roomPanels: PanelWall.Spec, spec: ScreenGlow.Spec, timeSeconds: Float, picture: ScreenGlow.Picture) {
         val panelSpec = if (waveSpeed == 1f) roomPanels else roomPanels.copy(speedMps = roomPanels.speedMps * waveSpeed)
+        // The picture carried on: the strips of the picture's edges, if they are being read (they come with the next reading)
+        val left = filmShown.leftPicture
+        val right = filmShown.rightPicture
+        if (sidePictures && left != null && right != null) {
+            // The model's +x wall is the picture's left (see MIRROR_GLOW_X)
+            room.panelPlus?.let {
+                room.panelPlusTexture = paint(it, PanelWall.picturePixels(if (MIRROR_GLOW_X) left else right, panelSpec, picture, haloGain),
+                    panelSpec.textureW, panelSpec.textureH, room.panelPlusTexture)
+            }
+            room.panelMinus?.let {
+                room.panelMinusTexture = paint(it, PanelWall.picturePixels(if (MIRROR_GLOW_X) right else left, panelSpec, picture, haloGain),
+                    panelSpec.textureW, panelSpec.textureH, room.panelMinusTexture)
+            }
+            return
+        }
         // The model's +x wall is the picture's left (see MIRROR_GLOW_X)
         room.panelPlus?.let {
             room.panelPlusTexture = paint(it, PanelWall.pixels(panelHistory, timeSeconds, panelSpec,

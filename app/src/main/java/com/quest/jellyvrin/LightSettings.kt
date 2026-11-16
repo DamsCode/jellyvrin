@@ -23,6 +23,22 @@ enum class WaveSpeed(val label: String, val factor: Float) {
 }
 
 /**
+ * What the screens on the side walls show: the picture's colours, or the picture's edges carried on as an image.
+ * [reach] is how much of the picture's width each side's strip takes (0: none, they show colours): the wider the
+ * strip, the more of the picture each window shows, and the smaller (so the sharper) it is shown. A strip that is too
+ * wide takes in a character near the middle of the screen, who then shows again in the windows: 40% and 60% were
+ * tried and did, so the widest choice is now a quarter of the width.
+ */
+enum class SideScreens(val label: String, val reach: Float) {
+    COLOURS("Colours", 0f),
+    NARROW("Narrow", 0.10f),
+    PICTURE("Picture", 1f / 6f),
+    WIDE("Wide", 0.25f);
+
+    val showsPicture: Boolean get() = reach > 0f
+}
+
+/**
  * How many times a second the film's colours are read from the picture. More makes the lights and the side screens
  * follow the picture more closely and more smoothly; each reading copies the picture out of the video surface, which
  * costs the headset some work and heat.
@@ -56,6 +72,7 @@ data class LightOptions(
     val menuBrightness: MenuBrightness = MenuBrightness.SOFT,
     val waveSpeed: WaveSpeed = WaveSpeed.X10,
     val colourRefresh: ColourRefresh = ColourRefresh.R16,
+    val sideScreens: SideScreens = SideScreens.COLOURS,
 ) {
     /** What multiplies the halo: nothing when it is off. */
     val haloGain: Float get() = if (halo) intensity.scale else 0f
@@ -82,6 +99,7 @@ class LightSettings(private val prefs: SharedPreferences) {
         const val KEY_MENU = "menu_brightness"
         const val KEY_WAVE_SPEED = "wave_speed"
         const val KEY_REFRESH = "colour_refresh"
+        const val KEY_SIDE_SCREENS = "side_screens"
     }
 
     var options: LightOptions
@@ -100,6 +118,8 @@ class LightSettings(private val prefs: SharedPreferences) {
                     .getOrElse(prefs.getInt(KEY_WAVE_SPEED, defaults.waveSpeed.ordinal)) { defaults.waveSpeed },
                 colourRefresh = ColourRefresh.values()
                     .getOrElse(prefs.getInt(KEY_REFRESH, defaults.colourRefresh.ordinal)) { defaults.colourRefresh },
+                sideScreens = SideScreens.values()
+                    .getOrElse(prefs.getInt(KEY_SIDE_SCREENS, defaults.sideScreens.ordinal)) { defaults.sideScreens },
             )
         }
         set(value) {
@@ -112,6 +132,7 @@ class LightSettings(private val prefs: SharedPreferences) {
                 .putInt(KEY_MENU, value.menuBrightness.ordinal)
                 .putInt(KEY_WAVE_SPEED, value.waveSpeed.ordinal)
                 .putInt(KEY_REFRESH, value.colourRefresh.ordinal)
+                .putInt(KEY_SIDE_SCREENS, value.sideScreens.ordinal)
                 .apply()
         }
 }

@@ -82,6 +82,15 @@ class LightSettingsTest {
     }
 
     @Test
+    fun `the side screens show colours by default, and the choice is remembered`() {
+        assertEquals(SideScreens.COLOURS, LightSettings(prefs).options.sideScreens)
+        LightSettings(prefs).options = LightOptions(sideScreens = SideScreens.PICTURE)
+        assertEquals(SideScreens.PICTURE, LightSettings(prefs).options.sideScreens)
+        store[LightSettings.KEY_SIDE_SCREENS] = 9
+        assertEquals(SideScreens.COLOURS, LightSettings(prefs).options.sideScreens)
+    }
+
+    @Test
     fun `an unknown intensity falls back to normal`() {
         store[LightSettings.KEY_INTENSITY] = 42
         assertEquals(LightIntensity.NORMAL, LightSettings(prefs).options.intensity)

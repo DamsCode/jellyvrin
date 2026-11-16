@@ -27,6 +27,22 @@ class ScreenGlowTest {
     }
 
     @Test
+    fun `a small bright shape in the middle of a black frame is not taken for the whole picture`() {
+        // a logo: bright pixels in the middle, black all round, well beyond what a bar can be
+        val w = 64
+        val h = 36
+        val pixels = IntArray(w * h) { black }
+        for (y in 14 until 22) for (x in 22 until 42) pixels[y * w + x] = red
+        val (l, t, r, b) = FilmColorSampler.contentBounds(pixels, w, h)
+        assertEquals(listOf(0, 0, w, h), listOf(l, t, r, b))
+        // so the edges the lights read are the frame's own (black), not the logo's
+        val colours = FilmColorSampler.sample(pixels, w, h, withPictures = true)
+        assertEquals(0f, colours.left[0], 0.001f)
+        assertEquals(0f, colours.right[0], 0.001f)
+        assertEquals(0f, colours.leftPicture!![0], 0.001f)
+    }
+
+    @Test
     fun `an all-black frame has no bars to find`() {
         val (l, t, r, b) = FilmColorSampler.contentBounds(solid(32, 18, black), 32, 18)
         assertEquals(listOf(0, 0, 32, 18), listOf(l, t, r, b))

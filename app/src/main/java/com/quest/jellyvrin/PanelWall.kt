@@ -138,6 +138,92 @@ object PanelWall {
         return out
     }
 
+    /** How bright the carried-on picture is, as a share of the picture itself (1 = as bright as the screen near it). */
+    private const val PICTURE_STRENGTH = 1.0f
+
+    /** The distance over which the picture's detail fades into plain colour: the further windows are blurred away. */
+    private const val DETAIL_REACH_M = 10f
+
+    /** Each window further from the screen shows less of the strip, stretched wider: this much less for each window. */
+    private const val STRETCH_PER_WINDOW = 0.4f
+
+    /**
+     * One wall's strip of windows as the picture carried on: every window shows the outer strip of the picture
+     * [strip] (see [EdgeColors.leftPicture]; column 0 is the picture's own edge) the same way round, with the picture's
+     * edge on the side of the window nearest the screen and the picture's inside toward the back, as a mirror would
+     * show it. (An earlier version bounced the strip back and forth along the wall, so that every other window showed
+     * it the wrong way round.) The further a window is from the screen, the less of the strip it shows, stretched wider
+     * and fading into the strip's mean colour of that height: the near windows show the scene's shapes, softly, the far
+     * ones only its colours. No delay: the sides follow the picture as it is now. The colours are the picture's own,
+     * as bright as the picture itself near the screen (none of the livelier tint that the room's lights take from
+     * it, which made the windows look like lamps beside the screen, not like a continuation of it); [gain] scales
+     * them.
+     */
+    fun picturePixels(
+        strip: FloatArray,
+        spec: Spec,
+        picture: ScreenGlow.Picture,
+        gain: Float,
+    ): IntArray {
+        val pw = FilmColorSampler.PICTURE_W
+        val ph = FilmColorSampler.PICTURE_H
+        val w = spec.textureW
+        val h = spec.textureH
+        val out = IntArray(w * h)
+        val shaped = strip
+        // The mean colour of each row of the strip: what the far windows show
+        val mean = FloatArray(ph * 3)
+        for (row in 0 until ph) for (col in 0 until pw) for (c in 0..2) mean[row * 3 + c] += shaped[(row * pw + col) * 3 + c] / pw
+        // Where each texture row falls between two rows of the strip: the same for every column
+        val pictureTop = picture.centreZ + picture.halfH
+        val rowLow = IntArray(h)
+        val rowFrac = FloatArray(h)
+        for (row in 0 until h) {
+            val z = spec.z1 - (row + 0.5f) / h * (spec.z1 - spec.z0)
+            val down = ((pictureTop - z) / (2f * picture.halfH)).coerceIn(0f, 1f)
+            val pos = (down * ph - 0.5f).coerceIn(0f, (ph - 1).toFloat())
+            rowLow[row] = pos.toInt().coerceAtMost(ph - 2)
+            rowFrac[row] = pos - rowLow[row]
+        }
+        val startY = spec.firstYM - spec.widthM / 2f
+        for (panel in 0 until spec.panels) {
+            val centreY = spec.firstYM + spec.pitchM * panel
+            for (col in 0 until spec.columns) {
+                val y = centreY + ((col + 0.5f) / spec.columns - 0.5f) * spec.widthM
+                // Across the window, from the side nearest the screen: the strip from its edge inward, the same in every
+                // window but stretched more the further the window is
+                val across = (col + 0.5f) / spec.columns
+                val u = across / (1f + STRETCH_PER_WINDOW * panel) * (pw - 1)
+                val c0 = u.toInt().coerceAtMost(pw - 2)
+                val fc = u - c0
+                val detail = exp(-(y - startY).coerceAtLeast(0f) / DETAIL_REACH_M)
+                val k = PICTURE_STRENGTH * gain * exp(-y / spec.reachM)
+                for (row in 0 until h) {
+                    val r0 = rowLow[row]
+                    val fr = rowFrac[row]
+                    val a = (r0 * pw + c0) * 3
+                    val b = a + 3
+                    val c = a + pw * 3
+                    val d = c + 3
+                    val at = row * w + panel * spec.columns + col
+                    var rr = 0f
+                    var gg = 0f
+                    var bb = 0f
+                    for (ch in 0..2) {
+                        val top = shaped[a + ch] + (shaped[b + ch] - shaped[a + ch]) * fc
+                        val bottom = shaped[c + ch] + (shaped[d + ch] - shaped[c + ch]) * fc
+                        val sharp = top + (bottom - top) * fr
+                        val flat = mean[r0 * 3 + ch] + (mean[(r0 + 1) * 3 + ch] - mean[r0 * 3 + ch]) * fr
+                        val v = (flat + (sharp - flat) * detail) * k
+                        when (ch) { 0 -> rr = v; 1 -> gg = v; else -> bb = v }
+                    }
+                    out[at] = ScreenGlow.argb(rr, gg, bb, at)
+                }
+            }
+        }
+        return out
+    }
+
     /** A history sized for the film's two side edges. */
     fun newHistory(): History = History(FilmColorSampler.SIDE_SEGMENTS * 3 * 2, spanSeconds = 14f)
 

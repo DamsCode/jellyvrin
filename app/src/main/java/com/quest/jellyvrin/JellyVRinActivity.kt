@@ -841,6 +841,9 @@ class JellyVRinActivity : AppSystemActivity() {
     roomLights.flashGain = options.flashGain
     roomLights.waveSpeed = options.waveSpeed.factor
     filmWatcher.intervalMs = options.colourRefresh.intervalMs
+    filmWatcher.wantPictures = options.sideScreens.showsPicture
+    if (options.sideScreens.showsPicture) filmWatcher.pictureReach = options.sideScreens.reach
+    roomLights.sidePictures = options.sideScreens.showsPicture
     roomLights.easePerSecond = options.colourRefresh.perSecond.toFloat()
     roomLights.reactToSound = options.reactToSound
     // Turned off while paused: bring the room back to its film lighting; turned on: re-evaluate
