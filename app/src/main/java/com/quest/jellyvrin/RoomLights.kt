@@ -153,6 +153,7 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         val dt = if (lastUpdateSeconds < 0f || timeSeconds < lastUpdateSeconds) 0f
         else (timeSeconds - lastUpdateSeconds).coerceAtMost(0.5f)
         lastUpdateSeconds = timeSeconds
+        if (posterPlus != null) posterLevel = PosterLevels.ease(posterLevel, if (posterBright) 1f else PosterLevels.MIN_LEVEL, dt)
 
         // Ease toward the film's colours (or toward black once it is over)
         val ease = 1f - exp(-dt * easePerSecond)
@@ -345,8 +346,11 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
 
     private var posterPlus: IntArray? = null
     private var posterMinus: IntArray? = null
-    private var posterShownAtMs = 0L
     private var posterSpec: PanelWall.Spec? = null
+    private var posterLevel = PosterLevels.MIN_LEVEL
+
+    /** The film is paused: the posters come up to full brightness; while it plays they are dim. */
+    var posterBright = false
 
     @Volatile private var dimmed: Dimmed? = null
     private val dimming = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -354,12 +358,15 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         Thread(task, "PosterDimming").also { it.isDaemon = true }
     }
 
-    /** The poster appears on the side screens now (see [PosterTimeline]); one strip of pixels for each wall. */
+    /**
+     * The poster appears on the side screens now, at the dim level, or at full brightness if the film is paused (see
+     * [PosterLevels]); one strip of pixels for each wall.
+     */
     fun showPoster(plus: IntArray, minus: IntArray, spec: PanelWall.Spec) {
         posterPlus = plus
         posterMinus = minus
         posterSpec = spec
-        posterShownAtMs = android.os.SystemClock.elapsedRealtime()
+        posterLevel = if (posterBright) 1f else PosterLevels.MIN_LEVEL
         dimmed = null
     }
 
@@ -368,12 +375,13 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         posterPlus = null
         posterMinus = null
         dimmed = null
+        posterBright = false
     }
 
     /** The brightness step the side screens should be at now: 0 when there is no poster. */
     private fun wantedPosterStep(): Int {
         if (posterPlus == null) return 0
-        return PosterTimeline.step((android.os.SystemClock.elapsedRealtime() - posterShownAtMs) / 1000f)
+        return PosterLevels.step(posterLevel)
     }
 
     /**
@@ -401,7 +409,7 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         if (want != room.panelStep && dimming.compareAndSet(false, true)) {
             worker.execute {
                 try {
-                    val level = want.toFloat() / PosterTimeline.STEPS
+                    val level = want.toFloat() / PosterLevels.STEPS
                     val scratch = IntArray(plus.size)
                     PanelWall.dimmed(plus, level, scratch)
                     val p = Bitmap.createBitmap(scratch, spec.textureW, spec.textureH, Bitmap.Config.ARGB_8888)

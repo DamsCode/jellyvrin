@@ -111,28 +111,28 @@ object PanelWall {
     }
 }
 
-/** How bright the posters are on the screens, from the moment they appear. */
-object PosterTimeline {
-    const val FADE_IN_SECONDS = 1.5f
-    const val HOLD_SECONDS = 12f
-    const val FADE_OUT_SECONDS = 5f
-
-    /** What is left of the poster once it has faded: it stays on the screens, dim, for as long as the film runs. */
+/**
+ * How bright the posters are on the screens. They stand at a dim level while the film plays, and come up to full
+ * brightness while it is paused; the brightness eases between the two.
+ */
+object PosterLevels {
+    /** The dim level, as a whole number of steps so that it is painted once and then left alone. */
     const val MIN_LEVEL = 4f / 24f
 
     /** The brightness steps the posters change by: each one is a repaint of both walls. */
     const val STEPS = 24
 
-    /** Brightness (0..1) [seconds] after the poster appeared: it fades in, stays, then fades down to [MIN_LEVEL]. */
-    fun level(seconds: Float): Float = when {
-        seconds < 0f -> 0f
-        seconds < FADE_IN_SECONDS -> seconds / FADE_IN_SECONDS
-        seconds < FADE_IN_SECONDS + HOLD_SECONDS -> 1f
-        seconds < FADE_IN_SECONDS + HOLD_SECONDS + FADE_OUT_SECONDS ->
-            1f - (1f - MIN_LEVEL) * (seconds - FADE_IN_SECONDS - HOLD_SECONDS) / FADE_OUT_SECONDS
-        else -> MIN_LEVEL
+    /** The time to go from the dim level to full brightness, and back. */
+    const val RISE_SECONDS = 0.8f
+    const val FALL_SECONDS = 1.5f
+
+    /** [level] moved toward [target] (the dim level or 1) after [dt] seconds. */
+    fun ease(level: Float, target: Float, dt: Float): Float {
+        val span = 1f - MIN_LEVEL
+        return if (target > level) minOf(target, level + dt / RISE_SECONDS * span)
+        else maxOf(target, level - dt / FALL_SECONDS * span)
     }
 
     /** [level] as a whole number of [STEPS], what is actually painted. */
-    fun step(seconds: Float): Int = Math.round(level(seconds) * STEPS)
+    fun step(level: Float): Int = Math.round(level * STEPS)
 }

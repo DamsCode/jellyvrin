@@ -632,8 +632,8 @@ class JellyVRinActivity : AppSystemActivity() {
   }
 
   /**
-   * The film's poster on the side screens of a room that has them, once it has been fetched: it fades in as the film
-   * starts and out a little later (see [PosterTimeline]).
+   * The film's poster on the side screens of a room that has them, once it has been fetched: it shows as the film
+   * starts, at the dim level; it comes up to full brightness while the film is paused (see [PosterLevels]).
    */
   private fun showFilmPoster(itemId: java.util.UUID) {
     val panels = currentExperience()?.glow?.panels ?: return
@@ -887,6 +887,12 @@ class JellyVRinActivity : AppSystemActivity() {
 
   /** The house lights come back a moment after the film is paused, and go down again when it plays. */
   private fun onPlayStateChanged(state: com.quest.jellyvrin.streaming.ConnectionState) {
+    // The posters on the side screens come up while the film is paused, and are dim while it plays
+    if (filmActive) when (state) {
+      com.quest.jellyvrin.streaming.ConnectionState.PAUSED -> roomLights.posterBright = true
+      com.quest.jellyvrin.streaming.ConnectionState.PLAYING -> roomLights.posterBright = false
+      else -> {}
+    }
     pauseLightsJob?.cancel()
     if (!filmActive || !lightOptions.value.pauseLights) return
     when (state) {

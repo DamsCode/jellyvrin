@@ -76,22 +76,28 @@ class PanelWallTest {
         assertTrue(out.all { it == rgb(0, 0, 0) })
     }
 
+
     @Test
-    fun `the poster fades in, stays, fades down to a dim level and stays there`() {
-        val min = PosterTimeline.MIN_LEVEL
-        assertEquals(0f, PosterTimeline.level(-1f), 0f)
-        assertEquals(0f, PosterTimeline.level(0f), 0f)
-        assertEquals(0.5f, PosterTimeline.level(PosterTimeline.FADE_IN_SECONDS / 2f), 1e-5f)
-        assertEquals(1f, PosterTimeline.level(PosterTimeline.FADE_IN_SECONDS + 1f), 0f)
-        val fadeOutStart = PosterTimeline.FADE_IN_SECONDS + PosterTimeline.HOLD_SECONDS
-        assertEquals(1f, PosterTimeline.level(fadeOutStart), 1e-5f)
-        assertEquals((1f + min) / 2f, PosterTimeline.level(fadeOutStart + PosterTimeline.FADE_OUT_SECONDS / 2f), 1e-5f)
-        assertEquals(min, PosterTimeline.level(fadeOutStart + PosterTimeline.FADE_OUT_SECONDS), 1e-5f)
-        assertEquals(min, PosterTimeline.level(1000f), 0f)
+    fun `the posters ease to full brightness when paused and back to the dim level when playing`() {
+        val min = PosterLevels.MIN_LEVEL
         assertTrue(min > 0f && min < 0.5f)
-        assertEquals(PosterTimeline.STEPS, PosterTimeline.step(PosterTimeline.FADE_IN_SECONDS + 1f))
-        // the dim level is a whole step, so it is painted once and then left alone
-        assertEquals(min * PosterTimeline.STEPS, PosterTimeline.step(1000f).toFloat(), 1e-4f)
+        var level = min
+        repeat(100) { level = PosterLevels.ease(level, 1f, 0.01f) }
+        assertEquals(1f, level, 1e-5f)
+        assertEquals(1f, PosterLevels.ease(1f, 1f, 1f), 0f)
+        repeat(200) { level = PosterLevels.ease(level, min, 0.01f) }
+        assertEquals(min, level, 1e-5f)
+        assertEquals(min, PosterLevels.ease(min, min, 1f), 0f)
+        // coming up is quicker than going down
+        val up = PosterLevels.ease(min, 1f, 0.1f) - min
+        val down = 1f - PosterLevels.ease(1f, min, 0.1f)
+        assertTrue(up > down)
+    }
+
+    @Test
+    fun `the dim level is a whole step, so it is painted once and then left alone`() {
+        assertEquals(PosterLevels.MIN_LEVEL * PosterLevels.STEPS, PosterLevels.step(PosterLevels.MIN_LEVEL).toFloat(), 1e-4f)
+        assertEquals(PosterLevels.STEPS, PosterLevels.step(1f))
     }
 
     @Test
@@ -165,5 +171,37 @@ class GlowShapeTest {
     fun `inside the picture there is no distance`() {
         assertEquals(0f, dist(round, 0f, 4f), 0f)
         assertEquals(0f, dist(round, 5f, 5f), 0f)
+    }
+}
+
+class GlowBottomTest {
+    private val g = ScreenGlow.PANORAMA
+    private val picture = g.nominal
+
+    private fun weight(spec: ScreenGlow.Spec, x: Float, z: Float): Float {
+        val m = ScreenGlow.mask(spec, picture, false)
+        val col = ((x - spec.x0) / (spec.x1 - spec.x0) * spec.textureW).toInt().coerceIn(0, spec.textureW - 1)
+        val row = ((spec.z1 - z) / (spec.z1 - spec.z0) * spec.textureH).toInt().coerceIn(0, spec.textureH - 1)
+        return m.weights[row * spec.textureW + col]
+    }
+
+    @Test
+    fun `there is no wall glow below the picture's bottom edge, and it comes in above it`() {
+        val bottom = picture.centreZ - picture.halfH
+        assertTrue(g.glowBottomFadeM >= 0f)
+        // beside the picture, a little below its bottom edge and level with it
+        assertEquals(0f, weight(g, 7.5f, bottom - 0.3f), 0f)
+        assertEquals(0f, weight(g, 7.5f, 0.3f), 0f)
+        // and higher up it is there
+        assertTrue(weight(g, 7.5f, bottom + 1.5f) > 0.05f)
+        // ramping up from the edge
+        assertTrue(weight(g, 7.5f, bottom + 0.1f) < weight(g, 7.5f, bottom + 0.6f))
+    }
+
+    @Test
+    fun `without the option the glow goes all the way down, as in the multiplex`() {
+        val all = g.copy(glowBottomFadeM = -1f)
+        assertTrue(weight(all, 7.5f, 0.6f) > 0f)
+        assertEquals(-1f, ScreenGlow.MULTIPLEX.glowBottomFadeM, 0f)
     }
 }

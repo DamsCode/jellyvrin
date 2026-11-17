@@ -74,6 +74,12 @@ object ScreenGlow {
          * edges and dies off toward the corners, a soft oval and not a frame.
          */
         val cornerRoundM: Float = 0f,
+        /**
+         * When not negative, there is no wall glow below the picture's bottom edge (the lights that would show under the
+         * screen), and it rises to its full strength over this many metres above that edge. Negative: the glow goes all
+         * the way down. The stage's reflection of the picture is a panel of its own and stays.
+         */
+        val glowBottomFadeM: Float = -1f,
     )
 
     /**
@@ -181,6 +187,8 @@ object ScreenGlow {
         // A long soft tail in the shape of an oval: a first version with a crisp band round the picture, ending sharply
         // at the pilasters, read as a lit rectangle
         strength = 0.85f, falloffPower = 1f, edgeFadeM = 1.0f, cornerRoundM = 2.5f,
+        // No wall light under the screen: only the stage's reflection of the picture
+        glowBottomFadeM = 0.5f,
         contrast = 1.15f, whiteRemoval = 0.15f, saturation = 1.3f, edgeBlur = 6.7f,
         panels = PanelWall.PANORAMA,
         // The walls and ceiling take the screen's colour, and the stage reflects it
@@ -213,8 +221,18 @@ object ScreenGlow {
                 val dx = max(abs(x) - picture.halfW, 0f)
                 val dz = max(abs(z - picture.centreZ) - picture.halfH, 0f)
                 if (spec.holeInPicture && dx == 0f && dz == 0f) continue
-                weights[row * w + col] = falloff(glowDistance(x, z, dx, dz, picture, spec) / spec.reachM, spec.falloffPower) *
+                var weight = falloff(glowDistance(x, z, dx, dz, picture, spec) / spec.reachM, spec.falloffPower) *
                     edgeWindow(x, z, spec)
+                if (spec.glowBottomFadeM >= 0f) {
+                    // Nothing below the picture's bottom edge; full strength a little above it
+                    val above = z - (picture.centreZ - picture.halfH)
+                    if (above <= 0f) continue
+                    if (spec.glowBottomFadeM > 0f) {
+                        val t = (above / spec.glowBottomFadeM).coerceIn(0f, 1f)
+                        weight *= t * t * (3f - 2f * t)
+                    }
+                }
+                weights[row * w + col] = weight
             }
         }
         return Mask(spec, picture, mirrorX, weights)
