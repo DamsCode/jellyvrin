@@ -18,7 +18,7 @@ object PanelWall {
     }
 
     /** scripts/build_panorama.py: PANEL_*; the room "Panorama". */
-    val PANORAMA = Spec(panels = 7, columns = 144, rows = 312)
+    val PANORAMA = Spec(panels = 7, columns = 176, rows = 384)
 
     /**
      * Whether the poster is turned round on each wall. Along both walls the texture runs from the screen toward the back
@@ -32,10 +32,26 @@ object PanelWall {
     /** A wall's strip with every screen off. */
     fun black(spec: Spec): IntArray = IntArray(spec.textureW * spec.textureH) { OPAQUE }
 
+    /** [pixels] (ARGB) with transparency laid over the opaque colour [onto]: a logo on a dark ground. */
+    fun flattened(pixels: IntArray, onto: Int): IntArray = IntArray(pixels.size) { i ->
+        val p = pixels[i]
+        val a = (p ushr 24) / 255f
+        fun mix(shift: Int): Int = ((((p shr shift) and 0xFF) * a + ((onto shr shift) and 0xFF) * (1f - a)) + 0.5f).toInt().coerceIn(0, 255)
+        OPAQUE or (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
+    }
+
+    /** How bright the soft backdrop is, as a share of the poster: it fills what the poster leaves of the screen. */
+    private const val BACKDROP_LEVEL = 0.45f
+
+    /** The backdrop is the poster's colours on a grid of this many cells, blended between: a blur with no detail. */
+    private const val BACKDROP_COLUMNS = 6
+    private const val BACKDROP_ROWS = 12
+
     /**
-     * One wall's strip with the [poster] (ARGB, [pw] x [ph]) in every screen: scaled to fill the screen and trimmed on
-     * the sides or top and bottom that overflow, so that a portrait poster loses a little at the sides. [flip] turns it
-     * round, for the wall on which the texture runs the other way.
+     * One wall's strip with the [poster] (ARGB, [pw] x [ph]) in every screen: the whole poster, as large as the screen
+     * lets it be and in the middle of it, with no part cut off. A poster narrower than the screen leaves room above and
+     * below, a wider one at the sides; that room is filled with a soft, dimmed blur of the poster's own colours. [flip]
+     * turns it round, for the wall on which the texture runs the other way.
      */
     fun posterPixels(poster: IntArray, pw: Int, ph: Int, spec: Spec, flip: Boolean): IntArray {
         val w = spec.textureW
@@ -45,29 +61,37 @@ object PanelWall {
             out.fill(OPAQUE)
             return out
         }
-        val screenAspect = spec.columns.toFloat() / spec.rows
-        val posterAspect = pw.toFloat() / ph
-        // The part of the poster that fills the screen: [x0, x0 + sw) x [y0, y0 + sh), in poster pixels
-        val sw: Float
-        val sh: Float
-        if (posterAspect > screenAspect) { sh = ph.toFloat(); sw = ph * screenAspect } else { sw = pw.toFloat(); sh = pw / screenAspect }
-        val x0 = (pw - sw) / 2f
-        val y0 = (ph - sh) / 2f
+        // Where the poster lies on the screen, in screen pixels: as large as fits, centred
+        val scale = minOf(spec.columns.toFloat() / pw, spec.rows.toFloat() / ph)
+        val dw = pw * scale
+        val dh = ph * scale
+        val left = (spec.columns - dw) / 2f
+        val top = (spec.rows - dh) / 2f
+        val backdrop = blurredColours(poster, pw, ph)
         // Each screen pixel takes four samples of the poster, which keeps a poster much larger than the screen from shimmering
         val offsets = floatArrayOf(0.25f, 0.75f)
         for (row in 0 until spec.rows) {
             for (col in 0 until spec.columns) {
+                // Seen from the front; the texture of a wall that runs the other way is turned round
+                val shown = if (flip) spec.columns - 1 - col else col
                 var r = 0f
                 var g = 0f
                 var b = 0f
-                for (oy in offsets) for (ox in offsets) {
-                    val across = (col + ox) / spec.columns
-                    val u = x0 + (if (flip) 1f - across else across) * sw
-                    val v = y0 + (row + oy) / spec.rows * sh
-                    val p = sample(poster, pw, ph, u - 0.5f, v - 0.5f)
-                    r += ((p shr 16) and 0xFF) * (1f / 4f)
-                    g += ((p shr 8) and 0xFF) * (1f / 4f)
-                    b += (p and 0xFF) * (1f / 4f)
+                val inside = shown + 0.5f >= left && shown + 0.5f <= left + dw && row + 0.5f >= top && row + 0.5f <= top + dh
+                if (inside) {
+                    for (oy in offsets) for (ox in offsets) {
+                        val u = (shown + ox - left) / scale
+                        val v = (row + oy - top) / scale
+                        val p = sample(poster, pw, ph, u - 0.5f, v - 0.5f)
+                        r += ((p shr 16) and 0xFF) * (1f / 4f)
+                        g += ((p shr 8) and 0xFF) * (1f / 4f)
+                        b += (p and 0xFF) * (1f / 4f)
+                    }
+                } else {
+                    val c = backdropAt(backdrop, (shown + 0.5f) / spec.columns, (row + 0.5f) / spec.rows)
+                    r = ((c shr 16) and 0xFF) * BACKDROP_LEVEL
+                    g = ((c shr 8) and 0xFF) * BACKDROP_LEVEL
+                    b = (c and 0xFF) * BACKDROP_LEVEL
                 }
                 val pixel = OPAQUE or (r.toInt().coerceIn(0, 255) shl 16) or (g.toInt().coerceIn(0, 255) shl 8) or b.toInt().coerceIn(0, 255)
                 for (panel in 0 until spec.panels) out[row * w + panel * spec.columns + col] = pixel
@@ -75,6 +99,33 @@ object PanelWall {
         }
         return out
     }
+
+    /** The poster's average colour in each cell of a coarse grid ([BACKDROP_COLUMNS] x [BACKDROP_ROWS]), as ARGB. */
+    private fun blurredColours(poster: IntArray, pw: Int, ph: Int): IntArray {
+        val cells = BACKDROP_COLUMNS * BACKDROP_ROWS
+        val sum = FloatArray(cells * 3)
+        val count = IntArray(cells)
+        for (y in 0 until ph) {
+            val cy = (y * BACKDROP_ROWS / ph).coerceAtMost(BACKDROP_ROWS - 1)
+            for (x in 0 until pw) {
+                val cx = (x * BACKDROP_COLUMNS / pw).coerceAtMost(BACKDROP_COLUMNS - 1)
+                val p = poster[y * pw + x]
+                val i = cy * BACKDROP_COLUMNS + cx
+                sum[i * 3] += ((p shr 16) and 0xFF).toFloat()
+                sum[i * 3 + 1] += ((p shr 8) and 0xFF).toFloat()
+                sum[i * 3 + 2] += (p and 0xFF).toFloat()
+                count[i]++
+            }
+        }
+        return IntArray(cells) { i ->
+            val n = count[i].coerceAtLeast(1)
+            OPAQUE or ((sum[i * 3] / n).toInt() shl 16) or ((sum[i * 3 + 1] / n).toInt() shl 8) or (sum[i * 3 + 2] / n).toInt()
+        }
+    }
+
+    /** The backdrop's colour at ([u], [v]) over the whole screen (0..1), blended between the centres of the cells. */
+    private fun backdropAt(cells: IntArray, u: Float, v: Float): Int =
+        sample(cells, BACKDROP_COLUMNS, BACKDROP_ROWS, u * BACKDROP_COLUMNS - 0.5f, v * BACKDROP_ROWS - 0.5f)
 
     /** The colour of a poster at the fractional position ([x], [y]), blended between the four pixels around it. */
     private fun sample(poster: IntArray, pw: Int, ph: Int, x: Float, y: Float): Int {

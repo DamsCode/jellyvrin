@@ -47,6 +47,8 @@ object ScreenGlow {
         val ceiling: CeilingPanel? = null,
         /** A sheet of light in front of the fascia above the screen, if the room has one. */
         val top: TopBand? = null,
+        /** The side walls next to the screen ("Glow_SideP" and "Glow_SideM"), if the room carries the light on to them. */
+        val sides: SidePanel? = null,
         /** Whether the wall glow fades out toward the top border of its panel (false when something continues it above). */
         val fadeTop: Boolean = true,
         /** How strong the wall glow is: 1 is the picture's own colour right against it. */
@@ -138,6 +140,7 @@ object ScreenGlow {
         val reachM: Float,
         val strength: Float,
     )
+/**     * The strip of each side wall nearest the screen, which the light of the picture's side edge falls on: [y0]..[y1] from the     * screen wall toward the audience, [z0]..[z1] in height. The light is the colour of the picture's edge on that side at that     * height, strongest against the screen wall, dying off with the distance from it ([reachM]).     */    data class SidePanel(        val y0: Float,        val y1: Float,        val z0: Float,        val z1: Float,        val textureW: Int,        val textureH: Int,        val reachM: Float,        val strength: Float,    )
 
     /** scripts/build_capsule.py: GLOW_*; the screen of TheaterExperiences.kt "Night City Capsule". */
     val NIGHT_CITY = Spec(
@@ -189,6 +192,9 @@ object ScreenGlow {
         strength = 0.85f, falloffPower = 1f, edgeFadeM = 1.0f, cornerRoundM = 2.5f,
         // No wall light under the screen: only the stage's reflection of the picture
         glowBottomFadeM = 0.5f,
+        // The light carries on over the front of each side wall, between the screen and the first window: the colour of the
+        // picture's edge on that side, dying off with the distance from the screen wall
+        sides = SidePanel(y0 = 0.03f, y1 = 2.0f, z0 = 0f, z1 = 9.7f, textureW = 64, textureH = 128, reachM = 1.0f, strength = 0.6f),
         contrast = 1.15f, whiteRemoval = 0.15f, saturation = 1.3f, edgeBlur = 6.7f,
         panels = PanelWall.PANORAMA,
         // The walls and ceiling take the screen's colour, and the stage reflects it
@@ -357,6 +363,57 @@ object ScreenGlow {
                 val aside = max(abs(x) - picture.halfW, 0f)
                 val edge = ((ceiling.x1 - abs(x)) / 1.2f).coerceIn(0f, 1f)
                 val k = strength * ceiling.strength * depth * lift * exp(-aside / 0.8f) * edge * edge * (3f - 2f * edge)
+                out[row * w + col] = argb(rgb[0] * k, rgb[1] * k, rgb[2] * k, row * w + col)
+            }
+        }
+        return out
+    }
+
+    /**
+     * The light on one side wall near the screen as ARGB pixels, top row first, the first column against the screen wall.
+     * [leftEdge]: this wall takes the colours of the picture's left edge (else its right one). Each row takes the colour of the
+     * edge at that height; the light dies off with the distance from the screen wall, and above and below the picture. With
+     * a spec that has no wall glow under the picture ([Spec.glowBottomFadeM]) there is none here either.
+     */
+    fun sidePixels(
+        colors: EdgeColors,
+        strength: Float,
+        spec: Spec,
+        side: SidePanel,
+        leftEdge: Boolean,
+        picture: Picture,
+        shaped: EdgeColors? = null,
+    ): IntArray {
+        val w = side.textureW
+        val h = side.textureH
+        val out = IntArray(w * h)
+        val edge = (shaped ?: shapedColors(colors, spec)).let { if (leftEdge) it.left else it.right }
+        val rgb = FloatArray(3)
+        val pictureTop = picture.centreZ + picture.halfH
+        val pictureBottom = picture.centreZ - picture.halfH
+        for (row in 0 until h) {
+            val z = side.z1 - (row + 0.5f) / h * (side.z1 - side.z0)
+            // Beyond the picture's top and bottom the colour is that of its nearest end and the light fades
+            val down = ((pictureTop - z) / (2f * picture.halfH)).coerceIn(0f, 1f)
+            segmentColour(edge, FilmColorSampler.SIDE_SEGMENTS, down, rgb)
+            val beyond = max(max(z - pictureTop, pictureBottom - z), 0f)
+            var vertical = falloff(beyond / spec.reachM, spec.falloffPower)
+            if (spec.glowBottomFadeM >= 0f) {
+                val above = z - pictureBottom
+                vertical *= if (above <= 0f) 0f else if (spec.glowBottomFadeM > 0f) {
+                    val t = (above / spec.glowBottomFadeM).coerceIn(0f, 1f)
+                    t * t * (3f - 2f * t)
+                } else 1f
+            }
+            if (vertical <= 0f) {
+                for (col in 0 until w) out[row * w + col] = argb(0f, 0f, 0f)
+                continue
+            }
+            for (col in 0 until w) {
+                val y = side.y0 + (col + 0.5f) / w * (side.y1 - side.y0)
+                // Eases out at the far end of the strip, so that no line shows where it stops
+                val fadeEnd = ((side.y1 - y) / 0.5f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+                val k = strength * side.strength * vertical * exp(-(y - side.y0) / side.reachM) * fadeEnd
                 out[row * w + col] = argb(rgb[0] * k, rgb[1] * k, rgb[2] * k, row * w + col)
             }
         }

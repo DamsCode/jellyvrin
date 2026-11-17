@@ -23,6 +23,14 @@ class ColourHistory(private val spanSeconds: Float = 5f) {
         }
     }
 
+    /** A copy that can be read on another thread while this one goes on being added to (the colours themselves never change). */
+    fun copy(): ColourHistory {
+        val c = ColourHistory(spanSeconds)
+        c.times.addAll(times)
+        c.colours.addAll(colours)
+        return c
+    }
+
     fun clear() {
         times.clear()
         colours.clear()
@@ -275,4 +283,18 @@ object CutFlash {
         if (jump < THRESHOLD) return 0f
         return ((jump - THRESHOLD) / (FULL_JUMP - THRESHOLD)).coerceIn(MIN_STRENGTH, 1f)
     }
+}
+
+/**
+ * How much of a flash each side of the room gets when the sound that caused it came from one side. [pan] is from -1 (all on
+ * the viewer's left) to 1 (all on the right): the near side takes more, the far side less, and the two together keep about
+ * the same total light as a flash with no side.
+ */
+object SideFlash {
+    const val STRENGTH = 0.7f
+    const val MIN_GAIN = 0.3f
+    const val MAX_GAIN = 1.7f
+
+    fun left(pan: Float): Float = (1f - STRENGTH * pan).coerceIn(MIN_GAIN, MAX_GAIN)
+    fun right(pan: Float): Float = (1f + STRENGTH * pan).coerceIn(MIN_GAIN, MAX_GAIN)
 }

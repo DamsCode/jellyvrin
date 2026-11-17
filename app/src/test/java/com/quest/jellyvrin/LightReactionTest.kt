@@ -134,3 +134,27 @@ class CutFlashTest {
         assertEquals(1f, CutFlash.strength(3f), 0f)
     }
 }
+
+class SideFlashTest {
+    @Test
+    fun `a flash with no side lights both walls alike`() {
+        assertEquals(SideFlash.left(0f), SideFlash.right(0f), 0f)
+        assertEquals(1f, SideFlash.left(0f), 0f)
+    }
+
+    @Test
+    fun `a flash from the right is stronger on the right wall and weaker on the left`() {
+        assertTrue(SideFlash.right(1f) > 1f)
+        assertTrue(SideFlash.left(1f) < 1f)
+        assertTrue(SideFlash.left(-1f) > 1f)
+        assertTrue(SideFlash.right(-1f) < 1f)
+    }
+
+    @Test
+    fun `the two walls together keep about the light of a flash with no side, and no wall goes dark`() {
+        for (pan in listOf(-1f, -0.5f, 0.3f, 1f)) {
+            assertEquals(2f, SideFlash.left(pan) + SideFlash.right(pan), 1e-5f)
+            assertTrue(SideFlash.left(pan) >= SideFlash.MIN_GAIN && SideFlash.right(pan) >= SideFlash.MIN_GAIN)
+        }
+    }
+}

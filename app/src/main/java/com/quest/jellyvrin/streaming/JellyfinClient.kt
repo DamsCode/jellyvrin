@@ -776,3 +776,12 @@ fun artworkUrls(baseUrl: String, itemId: UUID, accessToken: String?): List<Strin
 /** The URL of an item's poster (its Primary image), scaled to at most [maxWidth] pixels wide. */
 fun posterUrl(baseUrl: String, itemId: UUID, accessToken: String?, maxWidth: Int): String =
     "$baseUrl/Items/$itemId/Images/Primary?maxWidth=$maxWidth&quality=85&api_key=$accessToken"
+
+/**
+ * Where a Jellyfin server keeps its logo, best first: the icon of its web page, which an administrator changes to put the
+ * server's own branding there (a default server has the Jellyfin logo).
+ */
+fun serverLogoUrls(baseUrl: String): List<String> = listOf(
+    "$baseUrl/web/touchicon512.png",
+    "$baseUrl/web/touchicon.png",
+)

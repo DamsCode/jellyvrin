@@ -45,9 +45,14 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         /** The side screens: the model's +x wall, and the other one. */
         val panelPlus: SceneMaterial? = null,
         val panelMinus: SceneMaterial? = null,
+        /** The side walls next to the screen: the model's +x wall, and the other one. */
+        val sidePlus: SceneMaterial? = null,
+        val sideMinus: SceneMaterial? = null,
         /** The rims of the seats, which the film's light falls on. */
         val seatRim: SceneTexture? = null,
     ) {
+        var sidePlusTexture: SceneTexture? = null
+        var sideMinusTexture: SceneTexture? = null
         var panelPlusTexture: SceneTexture? = null
         var panelMinusTexture: SceneTexture? = null
         var topTexture: SceneTexture? = null
@@ -67,7 +72,8 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
     private var lastBindAttemptSeconds = -100f
 
     // The last glow painted, to skip a repaint that would change nothing, and the mask it used
-    private var glowMask: ScreenGlow.Mask? = null
+    @Volatile private var glowMask: ScreenGlow.Mask? = null
+    private val painter = TexturePainter()
 
     /** What the film's edges look like now; the colours shown ease toward it. Null: no film. */
     private var filmTarget: EdgeColors? = null
@@ -92,6 +98,10 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
     private val pulse = PulseEnvelope()
     private val beat = BeatDetector()
     private var bassLevel = 0f
+
+    // Which side the sound is on (-1 the viewer's left, 1 the right), and the side of the flash now showing
+    private var bassPan = 0f
+    private var pulsePan = 0f
     private val previousAverage = FloatArray(3)
     private var hadFilm = false
 
@@ -100,8 +110,17 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
     // when the speed is chosen lower still
     private val history = ColourHistory(spanSeconds = 14f)
 
+    // The same for each side wall, as the viewer sees them: a flash from a sound on one side is stronger on that side
+    private val historyLeft = ColourHistory(spanSeconds = 14f)
+    private val historyRight = ColourHistory(spanSeconds = 14f)
+
     // The flashes of the beat and the cuts alone: they light the walls even when the wave is off
     private val flashHistory = ColourHistory(spanSeconds = 14f)
+    private val flashHistoryLeft = ColourHistory(spanSeconds = 14f)
+    private val flashHistoryRight = ColourHistory(spanSeconds = 14f)
+    private val flashLightLeft = FloatArray(3)
+    private val flashLightRight = FloatArray(3)
+    private val sideLight = FloatArray(3)
     private val flashLight = FloatArray(3)
     private var lastPulseSeconds = -100f
     private var flashWallsBlack = false
@@ -119,11 +138,23 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
             var jump = 0f
             for (c in 0..2) jump += Math.abs(colors.average[c] - previousAverage[c])
             val strength = CutFlash.strength(jump)
-            if (strength > 0f) pulse.trigger(CUT_PULSE * strength)
+            if (strength > 0f) triggerPulse(CUT_PULSE * strength, 0f)
         }
         if (colors != null) colors.average.copyInto(previousAverage)
         hadFilm = colors != null
         filmTarget = colors
+    }
+
+    /** Where the sound being heard is, from -1 (all on the viewer's left) to 1 (all on the right). */
+    fun setBassPan(pan: Float) {
+        bassPan = pan
+    }
+
+    /** A flash: it takes the side of the sound if it is stronger than the one still showing. */
+    private fun triggerPulse(height: Float, pan: Float) {
+        val before = pulse.value
+        pulse.trigger(height)
+        if (pulse.value > before) pulsePan = pan
     }
 
     /** How strong the film's bass is right now (0..1), read each frame while a film plays. */
@@ -163,7 +194,9 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         val following = filmTarget != null && haloGain > 0f && !houseLightsUp
         followAmount += ((if (following) FOLLOW_AMOUNT else 0f) - followAmount) * ease
         pulse.step(dt)
-        if (reactToSound && filmTarget != null && !houseLightsUp && beat.update(bassLevel, dt)) pulse.trigger(BEAT_PULSE * beat.strength)
+        if (reactToSound && filmTarget != null && !houseLightsUp && beat.update(bassLevel, dt)) {
+            triggerPulse(BEAT_PULSE * beat.strength, bassPan)
+        }
 
         val tint = FloatArray(3)
         for (c in room.channels) {
@@ -181,12 +214,25 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         // What the screen is giving off now, to be seen further back in the room a moment later
         val screenLight = filmShown.average.copyOf()
         ScreenGlow.shapeColour(screenLight, spec)
-        val flash = 1f + PULSE_GAIN * pulse.value
+        val flashHeight = PULSE_GAIN * pulse.value
+        val gainLeft = SideFlash.left(pulsePan)
+        val gainRight = SideFlash.right(pulsePan)
         // The flash on its own, for the walls when the wave is off: the same colour, only while a flash lasts
-        for (c in 0..2) flashLight[c] = screenLight[c] * PULSE_GAIN * pulse.value
+        for (c in 0..2) {
+            flashLight[c] = screenLight[c] * flashHeight
+            flashLightLeft[c] = screenLight[c] * flashHeight * gainLeft
+            flashLightRight[c] = screenLight[c] * flashHeight * gainRight
+        }
         if (pulse.value > 0.01f) lastPulseSeconds = timeSeconds
         flashHistory.add(timeSeconds, flashLight)
-        for (c in 0..2) screenLight[c] *= flash
+        flashHistoryLeft.add(timeSeconds, flashLightLeft)
+        flashHistoryRight.add(timeSeconds, flashLightRight)
+        // The screen's light with the flash on it: the same for the ceiling, and by side for the two walls
+        for (c in 0..2) sideLight[c] = screenLight[c] * (1f + flashHeight * gainLeft)
+        historyLeft.add(timeSeconds, sideLight)
+        for (c in 0..2) sideLight[c] = screenLight[c] * (1f + flashHeight * gainRight)
+        historyRight.add(timeSeconds, sideLight)
+        for (c in 0..2) screenLight[c] *= 1f + flashHeight
         history.add(timeSeconds, screenLight)
         room.seatRim?.let { rim ->
             // The seats take the picture's overall colour, slowly and without the flashes of the beat and the cuts:
@@ -262,12 +308,14 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
      * the one that is most overdue, and another only while the frame's time budget allows.
      */
     private fun updateGlow(room: Bound, timeSeconds: Float, spec: ScreenGlow.Spec, pictureOf: () -> ScreenGlow.Picture) {
+        takeFinished(room)
         val wave = spec.wave
         val hasWave = wave != null && (room.wallLeft != null || room.wallRight != null || room.ceiling != null)
         val panelSpec = spec.panels
         val hasPanels = panelSpec != null && (room.panelPlus != null || room.panelMinus != null)
         val hasWall = room.glow != null
-        val hasSmall = room.floor != null || room.ceilingFront != null || room.top != null
+        val hasSmall = room.floor != null || room.ceilingFront != null || room.top != null ||
+            room.sidePlus != null || room.sideMinus != null
         if (!hasWall && !hasSmall && !hasWave && !hasPanels) return
         val lit = filmTarget != null || filmShown.average.any { it > 0.004f }
         if (lit) lastLitSeconds = timeSeconds
@@ -311,10 +359,14 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
     }
 
     private fun paintWave(room: Bound, roomWave: LightWave.Spec, timeSeconds: Float) {
+        // The last picture of the wave is still being worked out: this one waits for the next turn, with fresher colours
+        if (painter.isBusy(WAVE_KEY)) return
         var wave = if (waveSpeed == 1f) roomWave else roomWave.copy(speedMps = roomWave.speedMps * waveSpeed)
         // With the wave off but the room reacting to sound, the walls and ceiling light up for the flashes only
         val flashOnly = waveGain <= 0f && flashGain > 0f
         var source = history
+        var sourceLeft = historyLeft
+        var sourceRight = historyRight
         var gain = waveGain
         if (flashOnly) {
             // A flash has gone from the room once it has reached the back
@@ -322,17 +374,30 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
             if (quiet && flashWallsBlack) return
             flashWallsBlack = quiet
             source = flashHistory
+            sourceLeft = flashHistoryLeft
+            sourceRight = flashHistoryRight
             gain = flashGain
             wave = wave.copy(steady = 1f, frontGain = 0f)
         } else {
             flashWallsBlack = false
         }
-        val walls = LightWave.wallPixels(source, timeSeconds, wave, gain)
-        room.wallLeft?.let { room.wallLeftTexture = paint(it, walls, wave.columns, wave.wallRows, room.wallLeftTexture) }
-        room.wallRight?.let { room.wallRightTexture = paint(it, walls, wave.columns, wave.wallRows, room.wallRightTexture) }
-        room.ceiling?.let {
-            room.ceilingTexture = paint(it, LightWave.ceilingPixels(source, timeSeconds, wave, gain),
-                wave.columns, wave.ceilingRows, room.ceilingTexture)
+        // Worked out on the painter's thread, from a copy of the history as it is now
+        val past = source.copy()
+        // The model's -x wall (the "left" material) is on the viewer's right when the model's x runs the other way
+        val pastForLeftWall = (if (MIRROR_GLOW_X) sourceRight else sourceLeft).copy()
+        val pastForRightWall = (if (MIRROR_GLOW_X) sourceLeft else sourceRight).copy()
+        val wantLeft = room.wallLeft != null
+        val wantRight = room.wallRight != null
+        val wantCeiling = room.ceiling != null
+        painter.submit(WAVE_KEY) {
+            WaveResult(
+                left = if (wantLeft) bitmapOf(LightWave.wallPixels(pastForLeftWall, timeSeconds, wave, gain),
+                    wave.columns, wave.wallRows) else null,
+                right = if (wantRight) bitmapOf(LightWave.wallPixels(pastForRightWall, timeSeconds, wave, gain),
+                    wave.columns, wave.wallRows) else null,
+                ceiling = if (wantCeiling) bitmapOf(LightWave.ceilingPixels(past, timeSeconds, wave, gain),
+                    wave.columns, wave.ceilingRows) else null,
+            )
         }
     }
 
@@ -424,37 +489,83 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
     }
 
     private fun paintWall(room: Bound, spec: ScreenGlow.Spec, strength: Float, picture: ScreenGlow.Picture) {
+        if (room.glow == null || painter.isBusy(WALL_KEY)) return
         if (!changed(wallPainted, strength, picture)) return
-        room.glow?.let { material ->
+        val colors = filmShown.copy()
+        painter.submit(WALL_KEY) {
             val m = glowMask?.takeIf { it.spec == spec && it.picture == picture }
                 ?: ScreenGlow.mask(spec, picture, MIRROR_GLOW_X).also { glowMask = it }
-            val pixels = ScreenGlow.pixels(filmShown, strength, spec, MIRROR_GLOW_X, picture, m)
-            room.glowTexture = paint(material, pixels, spec.textureW, spec.textureH, room.glowTexture)
+            bitmapOf(ScreenGlow.pixels(colors, strength, spec, MIRROR_GLOW_X, picture, m), spec.textureW, spec.textureH)
         }
         remember(wallPainted, strength, picture)
     }
 
     /** The reflection on the stage, the ceiling in front of the screen and the sheet above it: small textures. */
     private fun paintSmall(room: Bound, spec: ScreenGlow.Spec, strength: Float, picture: ScreenGlow.Picture) {
+        if (painter.isBusy(SMALL_KEY)) return
         if (!changed(smallPainted, strength, picture)) return
-        val floor = spec.floor
-        if (floor != null) room.floor?.let { material ->
-            val pixels = ScreenGlow.floorPixels(filmShown, strength, floor, MIRROR_GLOW_X, picture)
-            room.floorTexture = paint(material, pixels, floor.textureW, floor.textureH, room.floorTexture)
-        }
-        // The colour shaping is the same for both, so it is done once
-        val shaped = if (spec.ceiling != null || spec.top != null) ScreenGlow.shapedColors(filmShown, spec) else null
-        val ceilingSpec = spec.ceiling
-        if (ceilingSpec != null) room.ceilingFront?.let { material ->
-            val pixels = ScreenGlow.ceilingPixels(filmShown, strength, spec, ceilingSpec, MIRROR_GLOW_X, picture, shaped)
-            room.ceilingFrontTexture = paint(material, pixels, ceilingSpec.textureW, ceilingSpec.textureH, room.ceilingFrontTexture)
-        }
-        val topSpec = spec.top
-        if (topSpec != null) room.top?.let { material ->
-            val pixels = ScreenGlow.topPixels(filmShown, strength, spec, topSpec, MIRROR_GLOW_X, picture, shaped)
-            room.topTexture = paint(material, pixels, topSpec.textureW, topSpec.textureH, room.topTexture)
+        val colors = filmShown.copy()
+        val wantFloor = room.floor != null
+        val wantCeiling = room.ceilingFront != null
+        val wantTop = room.top != null
+        val wantSidePlus = room.sidePlus != null
+        val wantSideMinus = room.sideMinus != null
+        painter.submit(SMALL_KEY) {
+            val floor = spec.floor
+            val floorBitmap = if (floor != null && wantFloor) {
+                bitmapOf(ScreenGlow.floorPixels(colors, strength, floor, MIRROR_GLOW_X, picture), floor.textureW, floor.textureH)
+            } else null
+            // The colour shaping is the same for both, so it is done once
+            val shaped = if (spec.ceiling != null || spec.top != null || spec.sides != null) ScreenGlow.shapedColors(colors, spec) else null
+            val ceilingSpec = spec.ceiling
+            val ceilingBitmap = if (ceilingSpec != null && wantCeiling) {
+                bitmapOf(ScreenGlow.ceilingPixels(colors, strength, spec, ceilingSpec, MIRROR_GLOW_X, picture, shaped),
+                    ceilingSpec.textureW, ceilingSpec.textureH)
+            } else null
+            val topSpec = spec.top
+            val topBitmap = if (topSpec != null && wantTop) {
+                bitmapOf(ScreenGlow.topPixels(colors, strength, spec, topSpec, MIRROR_GLOW_X, picture, shaped),
+                    topSpec.textureW, topSpec.textureH)
+            } else null
+            // The model's +x wall is the picture's left (see MIRROR_GLOW_X)
+            val sideSpec = spec.sides
+            val sidePlusBitmap = if (sideSpec != null && wantSidePlus) {
+                bitmapOf(ScreenGlow.sidePixels(colors, strength, spec, sideSpec, MIRROR_GLOW_X, picture, shaped),
+                    sideSpec.textureW, sideSpec.textureH)
+            } else null
+            val sideMinusBitmap = if (sideSpec != null && wantSideMinus) {
+                bitmapOf(ScreenGlow.sidePixels(colors, strength, spec, sideSpec, !MIRROR_GLOW_X, picture, shaped),
+                    sideSpec.textureW, sideSpec.textureH)
+            } else null
+            SmallResult(floorBitmap, ceilingBitmap, topBitmap, sidePlusBitmap, sideMinusBitmap)
         }
         remember(smallPainted, strength, picture)
+    }
+
+    // --- Textures worked out on the painter's thread ---
+
+    private class SmallResult(val floor: Bitmap?, val ceiling: Bitmap?, val top: Bitmap?, val sidePlus: Bitmap?, val sideMinus: Bitmap?)
+    private class WaveResult(val left: Bitmap?, val right: Bitmap?, val ceiling: Bitmap?)
+
+    private fun bitmapOf(pixels: IntArray, w: Int, h: Int): Bitmap = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+
+    /** Put on the room the pictures that the painter has finished since the last frame. */
+    private fun takeFinished(room: Bound) {
+        (painter.take(WALL_KEY) as? Bitmap)?.let { bmp ->
+            room.glow?.let { room.glowTexture = paintBitmap(it, bmp, room.glowTexture) }
+        }
+        (painter.take(SMALL_KEY) as? SmallResult)?.let { r ->
+            r.floor?.let { bmp -> room.floor?.let { room.floorTexture = paintBitmap(it, bmp, room.floorTexture) } }
+            r.ceiling?.let { bmp -> room.ceilingFront?.let { room.ceilingFrontTexture = paintBitmap(it, bmp, room.ceilingFrontTexture) } }
+            r.top?.let { bmp -> room.top?.let { room.topTexture = paintBitmap(it, bmp, room.topTexture) } }
+            r.sidePlus?.let { bmp -> room.sidePlus?.let { room.sidePlusTexture = paintBitmap(it, bmp, room.sidePlusTexture) } }
+            r.sideMinus?.let { bmp -> room.sideMinus?.let { room.sideMinusTexture = paintBitmap(it, bmp, room.sideMinusTexture) } }
+        }
+        (painter.take(WAVE_KEY) as? WaveResult)?.let { r ->
+            r.left?.let { bmp -> room.wallLeft?.let { room.wallLeftTexture = paintBitmap(it, bmp, room.wallLeftTexture) } }
+            r.right?.let { bmp -> room.wallRight?.let { room.wallRightTexture = paintBitmap(it, bmp, room.wallRightTexture) } }
+            r.ceiling?.let { bmp -> room.ceiling?.let { room.ceilingTexture = paintBitmap(it, bmp, room.ceilingTexture) } }
+        }
     }
 
     /** Give [material] a texture made of [pixels], and drop the one it had. */
@@ -479,12 +590,15 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
     /** Forget the models: their materials are gone once the entities are destroyed. */
     fun reset() {
         shownEntity = null
+        painter.clear()
         bound.values.forEach { room ->
             room.channels.forEach { it.texture.destroy() }
             room.glowTexture?.destroy()
             room.floorTexture?.destroy()
             room.ceilingFrontTexture?.destroy()
             room.topTexture?.destroy()
+            room.sidePlusTexture?.destroy()
+            room.sideMinusTexture?.destroy()
             room.seatRim?.destroy()
             room.panelPlusTexture?.destroy()
             room.panelMinusTexture?.destroy()
@@ -494,6 +608,10 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         }
         bound.clear()
         history.clear()
+        historyLeft.clear()
+        historyRight.clear()
+        flashHistoryLeft.clear()
+        flashHistoryRight.clear()
         flashHistory.clear()
         flashWallsBlack = false
         seatShown.fill(0f)
@@ -523,6 +641,8 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         var top: SceneMaterial? = null
         var seatRim: SceneTexture? = null
         var panelPlus: SceneMaterial? = null
+        var sidePlus: SceneMaterial? = null
+        var sideMinus: SceneMaterial? = null
         var panelMinus: SceneMaterial? = null
         var wallLeft: SceneMaterial? = null
         var wallRight: SceneMaterial? = null
@@ -558,6 +678,11 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
                 if (name == PANEL_PLUS_MATERIAL) panelPlus = material else panelMinus = material
                 return@forEachIndexed
             }
+            if (name == SIDE_PLUS_MATERIAL || name == SIDE_MINUS_MATERIAL) {
+                makeAdditive(material)
+                if (name == SIDE_PLUS_MATERIAL) sidePlus = material else sideMinus = material
+                return@forEachIndexed
+            }
             if (name == TOP_MATERIAL) {
                 makeAdditive(material)
                 top = material
@@ -573,14 +698,26 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
             material.setAlbedoTexture(texture)
             channels += Channel(texture, spec)
         }
+        if (BuildConfig.DEBUG) {
+            // For a possible fade between the lit and the dark room: what the model's materials let the app set
+            materials.forEachIndexed { i, m ->
+                if (mesh.getMaterialName(i).startsWith("Glow_") || mesh.getMaterialName(i).startsWith("Panel_")) return@forEachIndexed
+                Log.i(TAG, "Material $i (${mesh.getMaterialName(i)}) attributes: " +
+                    (m.params?.joinToString { "${it.name}:${it.type}" } ?: "none"))
+            }
+        }
         Log.i(TAG, "Animated lights bound: ${channels.size} (of ${materials.size} materials), " +
             "glow ${glow != null}, floor ${floor != null}, wave panels " +
             "${listOfNotNull(wallLeft, wallRight, ceiling).size}")
-        return Bound(channels, glow, floor, wallLeft, wallRight, ceiling, ceilingFront, top, panelPlus, panelMinus, seatRim).also { bound[entity] = it }
+        return Bound(channels, glow, floor, wallLeft, wallRight, ceiling, ceilingFront, top, panelPlus, panelMinus, sidePlus, sideMinus, seatRim).also { bound[entity] = it }
     }
 
     private companion object {
         const val TAG = "RoomLights"
+        // The kinds of texture the painter works out (see TexturePainter)
+        const val WALL_KEY = "wall"
+        const val SMALL_KEY = "small"
+        const val WAVE_KEY = "wave"
         const val GLOW_MATERIAL = "Glow_Screen"
         const val FLOOR_MATERIAL = "Glow_Floor"
         const val CEILING_FRONT_MATERIAL = "Glow_CeilingFront"
@@ -588,6 +725,9 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         // The side screens of the Panorama room (scripts/build_panorama.py): the model's +x wall and the other
         const val PANEL_PLUS_MATERIAL = "Panel_P"
         const val PANEL_MINUS_MATERIAL = "Panel_M"
+        // The strip of each side wall nearest the screen, which the picture's edge lights (the model's +x wall and the other)
+        const val SIDE_PLUS_MATERIAL = "Glow_SideP"
+        const val SIDE_MINUS_MATERIAL = "Glow_SideM"
         // The poster's brightness changes in steps: no need to look for the next one more often than this
         const val PANEL_STEP_SECONDS = 0.05f
         // One frame of the lights may spend this long on repaints before the rest wait for the next frame

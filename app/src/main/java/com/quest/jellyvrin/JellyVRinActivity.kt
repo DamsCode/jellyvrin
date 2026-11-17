@@ -114,6 +114,9 @@ class JellyVRinActivity : AppSystemActivity() {
     /** The poster shown on the side screens is fetched this many pixels wide (the screens show it much smaller). */
     private const val POSTER_MAX_WIDTH = 480
 
+    /** The dark ground the server's logo is laid on (a logo is mostly transparent). */
+    private const val SERVER_LOGO_GROUND = 0xFF08080E.toInt()
+
     /**
      * The lights read the bass this much ahead of the position being heard: measured on a recording, they came about
      * 60 ms after the sound, which is a little late.
@@ -289,6 +292,7 @@ class JellyVRinActivity : AppSystemActivity() {
             showWebUi()
           }
           AuthState.DISCONNECTED -> {
+            roomLights.clearPoster()
             destroyWebPanel()
             if (screenEntity == null) spawnScreen()
             startBumpers()
@@ -583,6 +587,7 @@ class JellyVRinActivity : AppSystemActivity() {
     filmWatcher.stop()
     roomLights.setFilmColors(null)
     roomLights.clearPoster()
+    showServerLogo()
     nowPlayingItemId = null
     clearPendingResume()
     setHouseLights(on = true)
@@ -626,6 +631,7 @@ class JellyVRinActivity : AppSystemActivity() {
       filmActive = true
       setHouseLights(on = false)
       if (currentExperience()?.glow != null) filmWatcher.start()
+      roomLights.clearPoster()   // the server's logo makes way for the film's poster
       showFilmPoster(request.item.id)
       showPlayerControls()
     }
@@ -649,6 +655,58 @@ class JellyVRinActivity : AppSystemActivity() {
       // The film may have ended while the poster was on its way
       if (filmActive && nowPlayingItemId == itemId) {
         Log.i(TAG, "Poster ${poster.width}x${poster.height} on the side screens")
+        roomLights.showPoster(plus, minus, panels)
+      }
+    }
+  }
+
+  /** The connected server's logo as the pixels of the side screens' two walls, and the server it belongs to. */
+  private class ServerLogo(val server: String, val plus: IntArray, val minus: IntArray)
+
+  private var serverLogo: ServerLogo? = null
+
+  /**
+   * What the side screens show now: the film's poster during a film, otherwise the logo of the server the user is
+   * signed in to. Called when the room is built, since the screens only exist in some rooms.
+   */
+  private fun refreshWindowPictures() {
+    val id = nowPlayingItemId
+    if (filmActive && id != null) showFilmPoster(id) else showServerLogo()
+  }
+
+  /**
+   * The logo of the connected server on the side screens of a room that has them, while no film plays: the icon of the
+   * server's web page (an administrator's own branding, or the Jellyfin logo), laid on a dark ground and shown at full
+   * brightness. Fetched once for each server.
+   */
+  private fun showServerLogo() {
+    val panels = currentExperience()?.glow?.panels ?: return
+    if (filmActive) return
+    val server = jellyfinClient.serverUrl.value ?: return
+    serverLogo?.takeIf { it.server == server }?.let {
+      roomLights.posterBright = true
+      roomLights.showPoster(it.plus, it.minus, panels)
+      return
+    }
+    activityScope.launch {
+      var bitmap: android.graphics.Bitmap? = null
+      for (url in com.quest.jellyvrin.streaming.serverLogoUrls(server)) {
+        bitmap = com.quest.jellyvrin.streaming.PosterLoader.load(url)
+        if (bitmap != null) break
+      }
+      val logo = bitmap ?: run { Log.i(TAG, "No logo found on the server"); return@launch }
+      val (plus, minus) = withContext(Dispatchers.Default) {
+        val pixels = IntArray(logo.width * logo.height)
+        logo.getPixels(pixels, 0, logo.width, 0, 0, logo.width, logo.height)
+        val flat = PanelWall.flattened(pixels, SERVER_LOGO_GROUND)
+        PanelWall.posterPixels(flat, logo.width, logo.height, panels, PanelWall.FLIP_PLUS_WALL) to
+            PanelWall.posterPixels(flat, logo.width, logo.height, panels, PanelWall.FLIP_MINUS_WALL)
+      }
+      serverLogo = ServerLogo(server, plus, minus)
+      // A film may have started, or the user signed out, while the logo was on its way
+      if (!filmActive && jellyfinClient.serverUrl.value == server) {
+        Log.i(TAG, "Server logo ${logo.width}x${logo.height} on the side screens")
+        roomLights.posterBright = true
         roomLights.showPoster(plus, minus, panels)
       }
     }
@@ -945,7 +1003,10 @@ class JellyVRinActivity : AppSystemActivity() {
     val spec = currentExperience()?.glow ?: ScreenGlow.NIGHT_CITY
     // The bass of what is being heard now: the meter sees the sound a few hundred milliseconds before it is played
     val bass = if (filmActive) exoPlayerSource.bassMeter.levelAt(exoPlayerSource.positionMs + SOUND_LIGHT_LEAD_MS) else 0f
-    if (filmActive) roomLights.setBassLevel(bass)
+    if (filmActive) {
+      roomLights.setBassLevel(bass)
+      roomLights.setBassPan(exoPlayerSource.bassMeter.pan)
+    }
     roomLights.update(shown, seconds, spec) { filmPicture(spec) }
     if (BuildConfig.DEBUG) {
       lightsBassMax = maxOf(lightsBassMax, bass)
@@ -1262,6 +1323,7 @@ class JellyVRinActivity : AppSystemActivity() {
           createBoxEntity(armrestBox, c.armrest, ViewerLayout.armrestPose(a, theaterState.value.riserHeightM, isLeft = false)),
       )
     }
+    refreshWindowPictures()
   }
 
   private fun spawnProceduralEnvironment(a: Anchor, envPos: Vector3, screen: ScreenConfig, room: RoomGeometry) {

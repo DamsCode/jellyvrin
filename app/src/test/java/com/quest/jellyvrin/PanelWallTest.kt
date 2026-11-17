@@ -44,15 +44,40 @@ class PanelWallTest {
     }
 
     @Test
-    fun `a poster narrower than a screen is trimmed top and bottom, a wider one at the sides`() {
-        // narrower than the screen's 1:2: green in the top and bottom quarters, white between; they are trimmed away
+    fun `a poster wider than a screen is shown whole, with a dimmed blur above and below`() {
+        // red in the outer quarters, white in the middle; shown whole there is red at both sides
+        val wide = poster(160, 80) { x, _ -> if (x < 40 || x >= 120) rgb(255, 0, 0) else rgb(255, 255, 255) }
+        val a = PanelWall.posterPixels(wide, 160, 80, spec, flip = false)
+        assertTrue(red(at(a, 0, 1, 20)) > 240 && green(at(a, 0, 1, 20)) < 20)
+        assertTrue(red(at(a, 0, spec.columns - 2, 20)) > 240 && green(at(a, 0, spec.columns - 2, 20)) < 20)
+        assertTrue(green(at(a, 0, 10, 20)) > 240)
+        // above and below the poster is the blur: not black, and dimmer than the poster
+        val above = at(a, 0, 10, 2)
+        assertTrue(red(above) in 20..200)
+        assertTrue(red(above) < red(at(a, 0, 10, 20)))
+    }
+
+    @Test
+    fun `a poster narrower than a screen is shown whole, with a dimmed blur at the sides`() {
+        // green in the top and bottom quarters, white between: shown whole, the top and bottom rows are green
         val tall = poster(40, 160) { _, y -> if (y < 40 || y >= 120) rgb(0, 255, 0) else rgb(255, 255, 255) }
         val a = PanelWall.posterPixels(tall, 40, 160, spec, flip = false)
-        assertTrue(green(at(a, 0, 10, 0)) > 200 && red(at(a, 0, 10, 0)) > 200)
-        // wider: red in the outer quarters, white in the middle; the red is trimmed away
-        val wide = poster(160, 80) { x, _ -> if (x < 40 || x >= 120) rgb(255, 0, 0) else rgb(255, 255, 255) }
-        val b = PanelWall.posterPixels(wide, 160, 80, spec, flip = false)
-        for (col in 0 until spec.columns) assertTrue(green(at(b, 0, col, 20)) > 200)
+        assertTrue(green(at(a, 0, 10, 1)) > 240 && red(at(a, 0, 10, 1)) < 20)
+        assertTrue(green(at(a, 0, 10, spec.rows - 2)) > 240 && red(at(a, 0, 10, spec.rows - 2)) < 20)
+        // at the side of the poster it is the blur
+        val side = at(a, 0, 1, 20)
+        assertTrue(green(side) in 20..200)
+        assertTrue(green(side) < green(at(a, 0, 10, 1)))
+    }
+
+    @Test
+    fun `a poster of the screen's own shape fills it from edge to edge`() {
+        val same = poster(40, 80) { x, y -> if (x < 2 || x >= 38 || y < 2 || y >= 78) rgb(255, 0, 0) else rgb(0, 0, 255) }
+        val a = PanelWall.posterPixels(same, 40, 80, spec, flip = false)
+        assertTrue(red(at(a, 0, 0, 20)) > 200)
+        assertTrue(red(at(a, 0, spec.columns - 1, 20)) > 200)
+        assertTrue(red(at(a, 0, 10, 0)) > 200)
+        assertTrue(red(at(a, 0, 10, spec.rows - 1)) > 200)
     }
 
     @Test
@@ -203,5 +228,28 @@ class GlowBottomTest {
         val all = g.copy(glowBottomFadeM = -1f)
         assertTrue(weight(all, 7.5f, 0.6f) > 0f)
         assertEquals(-1f, ScreenGlow.MULTIPLEX.glowBottomFadeM, 0f)
+    }
+}
+
+class ServerLogoTest {
+    private fun argb(a: Int, r: Int, g: Int, b: Int) = (a shl 24) or (r shl 16) or (g shl 8) or b
+
+    @Test
+    fun `a logo is laid on the dark ground, transparent parts showing the ground and opaque parts the logo`() {
+        val ground = argb(255, 8, 8, 14)
+        val flat = PanelWall.flattened(intArrayOf(argb(0, 255, 255, 255), argb(255, 200, 40, 90), argb(128, 255, 255, 255)), ground)
+        assertEquals(argb(255, 8, 8, 14), flat[0])
+        assertEquals(argb(255, 200, 40, 90), flat[1])
+        // half transparent white: about half way between the ground and white
+        val mid = (flat[2] shr 16) and 0xFF
+        assertTrue(mid in 125..140)
+        assertTrue(flat.all { (it ushr 24) == 0xFF })
+    }
+
+    @Test
+    fun `the logo is looked for on the server's web page, best first`() {
+        val urls = com.quest.jellyvrin.streaming.serverLogoUrls("https://media.example.com")
+        assertEquals("https://media.example.com/web/touchicon512.png", urls.first())
+        assertTrue(urls.all { it.startsWith("https://media.example.com/web/") && it.endsWith(".png") })
     }
 }
