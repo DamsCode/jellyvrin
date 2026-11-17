@@ -36,10 +36,9 @@ class ScreenGlowTest {
         val (l, t, r, b) = FilmColorSampler.contentBounds(pixels, w, h)
         assertEquals(listOf(0, 0, w, h), listOf(l, t, r, b))
         // so the edges the lights read are the frame's own (black), not the logo's
-        val colours = FilmColorSampler.sample(pixels, w, h, withPictures = true)
+        val colours = FilmColorSampler.sample(pixels, w, h)
         assertEquals(0f, colours.left[0], 0.001f)
         assertEquals(0f, colours.right[0], 0.001f)
-        assertEquals(0f, colours.leftPicture!![0], 0.001f)
     }
 
     @Test

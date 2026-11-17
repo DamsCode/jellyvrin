@@ -182,16 +182,31 @@ object LightWave {
  */
 class BeatDetector(
     /** How far above its recent average the level must jump, as a multiple of it. */
-    private val sensitivity: Float = 1.6f,
-    /** A level below this is silence, however it compares with the average. */
-    private val minLevel: Float = 0.02f,
+    private val sensitivity: Float = 2.0f,
+    /** A level below this is too soft to be worth a flash, however it compares with the average. */
+    private val minLevel: Float = 0.06f,
     private val refractorySeconds: Float = 0.18f,
     /** Seconds over which the average follows the level. */
     private val averagingSeconds: Float = 1.5f,
+    /** How far above the average (in level, not as a multiple) a beat must reach, so that a faint bump is not one. */
+    private val minRise: Float = 0.04f,
+    /**
+     * A beat this far above the average gets a full flash in a loud film; a smaller one, a proportionally smaller flash.
+     * In a quiet film (whose bass never gets near the top) the same flash is reached at [minFullRise] to [fullRise]
+     * scaled to the film's own loudest bass, so that a quiet film still has flashes worth seeing.
+     */
+    private val fullRise: Float = 0.40f,
+    private val minFullRise: Float = 0.08f,
 ) {
     private var average = 0f
+    /** The loudest bass of the film so far, slowly forgotten: what a full flash is measured against. */
+    private var peak = 0f
     private var cooldown = 0f
     private var started = false
+
+    /** How strong the last beat was, from [MIN_STRENGTH] (just over the threshold) to 1 (a full flash). */
+    var strength = 0f
+        private set
 
     /** Feed the latest [level] and the [dt] seconds since the last one; true on a beat. */
     fun update(level: Float, dt: Float): Boolean {
@@ -202,8 +217,14 @@ class BeatDetector(
             return false
         }
         cooldown -= dt
-        val beat = cooldown <= 0f && level > minLevel && level > average * sensitivity
-        if (beat) cooldown = refractorySeconds
+        peak = maxOf(level, peak * exp(-dt / PEAK_FORGET_SECONDS))
+        val rise = level - average
+        val beat = cooldown <= 0f && level > minLevel && level > average * sensitivity && rise >= minRise
+        if (beat) {
+            cooldown = refractorySeconds
+            val full = (peak * FULL_SHARE_OF_PEAK).coerceIn(minFullRise, fullRise)
+            strength = (rise / full).coerceIn(MIN_STRENGTH, 1f)
+        }
         average += (level - average) * (1f - exp(-dt / averagingSeconds))
         return beat
     }
@@ -212,6 +233,14 @@ class BeatDetector(
         average = 0f
         cooldown = 0f
         started = false
+        peak = 0f
+        strength = 0f
+    }
+
+    companion object {
+        const val MIN_STRENGTH = 0.3f
+        const val PEAK_FORGET_SECONDS = 45f
+        const val FULL_SHARE_OF_PEAK = 0.45f
     }
 }
 
@@ -227,5 +256,23 @@ class PulseEnvelope(private val decaySeconds: Float = 0.22f) {
     fun step(dt: Float) {
         value *= exp(-dt / decaySeconds)
         if (value < 0.003f) value = 0f
+    }
+}
+
+/**
+ * How hard the room flashes for a cut of the picture. A cut is a jump of the picture's overall colour from one reading
+ * to the next ([jump]: the three channels' changes added up, 0 to 3). Small changes are not cuts at all; from
+ * [THRESHOLD] up the flash grows with the jump, to its full strength at [FULL_JUMP]: a faint change of scene gives a
+ * faint flash, going from night to day a full one.
+ */
+object CutFlash {
+    const val THRESHOLD = 0.55f
+    const val FULL_JUMP = 1.3f
+    const val MIN_STRENGTH = 0.3f
+
+    /** 0 when [jump] is no cut, otherwise from [MIN_STRENGTH] to 1. */
+    fun strength(jump: Float): Float {
+        if (jump < THRESHOLD) return 0f
+        return ((jump - THRESHOLD) / (FULL_JUMP - THRESHOLD)).coerceIn(MIN_STRENGTH, 1f)
     }
 }

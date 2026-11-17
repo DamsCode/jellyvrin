@@ -129,24 +129,8 @@ fun TheaterPickerContent(
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
-        Text(text = "Side screens", style = Neon.Body)
-        Text(text = "Colours, or the picture's edges carried on as an image (Wide: a bigger piece of it)", style = Neon.Hint)
-        Spacer(modifier = Modifier.height(8.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            SideScreens.values().forEach { mode ->
-                SegChip(
-                    label = mode.label,
-                    selected = lightOptions.sideScreens == mode,
-                    onClick = { onLightOptionsChanged(lightOptions.copy(sideScreens = mode)) },
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(10.dp))
         Text(text = "Wave speed", style = Neon.Body)
-        Text(text = "How fast the film's colour travels along the walls and side screens", style = Neon.Hint)
+        Text(text = "How fast the film's colour travels along the walls and ceiling", style = Neon.Hint)
         Spacer(modifier = Modifier.height(8.dp))
         // Six choices: they wrap onto a second line when the panel is narrow
         FlowRow(

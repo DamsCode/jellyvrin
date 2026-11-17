@@ -57,6 +57,9 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         var wallLeftTexture: SceneTexture? = null
         var wallRightTexture: SceneTexture? = null
         var ceilingTexture: SceneTexture? = null
+
+        /** The brightness step of the poster last painted on the side screens (-1: never, so paint them). */
+        var panelStep = -1
     }
 
     private val bound = HashMap<Entity, Bound>()
@@ -78,9 +81,6 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
 
     /** How fast the film's colour crosses the room, as a multiple of the room's own speed. */
     var waveSpeed = 1f
-
-    /** The side screens carry the picture's edges on as an image, not as colours that travel along the wall. */
-    var sidePictures = false
 
     /** How quickly the lights follow a new reading of the picture: about as many times a second as it is read. */
     var easePerSecond = EASE_PER_SECOND
@@ -110,10 +110,7 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
     var flashGain = 0f
     private var lastLitSeconds = -100f
 
-    /** The picture's side edges over the last seconds, which the side screens read back with a delay. */
     private val seatShown = FloatArray(3)
-    private val panelHistory = PanelWall.newHistory()
-    private var lastPanelHistorySeconds = -100f
 
     /** The colours along the film's edges (about four times a second), or null when no film plays. */
     fun setFilmColors(colors: EdgeColors?) {
@@ -121,7 +118,8 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         if (colors != null && hadFilm && reactToSound) {
             var jump = 0f
             for (c in 0..2) jump += Math.abs(colors.average[c] - previousAverage[c])
-            if (jump > CUT_THRESHOLD) pulse.trigger(CUT_PULSE)
+            val strength = CutFlash.strength(jump)
+            if (strength > 0f) pulse.trigger(CUT_PULSE * strength)
         }
         if (colors != null) colors.average.copyInto(previousAverage)
         hadFilm = colors != null
@@ -149,7 +147,7 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
             wallPainted.colors = null
             smallPainted.colors = null
             flashWallsBlack = false
-            lastIdlePanelsSeconds = -100f
+            room.panelStep = -1
             jobs.forEach { it.last = -100f; it.blackDone = false }
         }
         val dt = if (lastUpdateSeconds < 0f || timeSeconds < lastUpdateSeconds) 0f
@@ -164,7 +162,7 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         val following = filmTarget != null && haloGain > 0f && !houseLightsUp
         followAmount += ((if (following) FOLLOW_AMOUNT else 0f) - followAmount) * ease
         pulse.step(dt)
-        if (reactToSound && filmTarget != null && !houseLightsUp && beat.update(bassLevel, dt)) pulse.trigger(BEAT_PULSE)
+        if (reactToSound && filmTarget != null && !houseLightsUp && beat.update(bassLevel, dt)) pulse.trigger(BEAT_PULSE * beat.strength)
 
         val tint = FloatArray(3)
         for (c in room.channels) {
@@ -199,11 +197,6 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
             val gain = SEAT_GLOW * haloGain
             rim.clear(SEAT_BASE[0] + seatShown[0] * gain, SEAT_BASE[1] + seatShown[1] * gain,
                 SEAT_BASE[2] + seatShown[2] * gain, 1f)
-        }
-        if (spec.panels != null && due(timeSeconds, lastPanelHistorySeconds, PANEL_HISTORY_STEP_SECONDS)) {
-            lastPanelHistorySeconds = timeSeconds
-            val edges = if (spec.edgeBlur > 0f) filmShown.blurred(spec.edgeBlur) else filmShown
-            panelHistory.add(timeSeconds, edges.left, edges.right)
         }
         updateGlow(room, timeSeconds, spec, pictureOf)
     }
@@ -289,9 +282,9 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
                 if (ran and (1 shl i) != 0) continue
                 val job = jobs[i]
                 val present = when (i) { 0 -> hasWall; 1 -> hasSmall; 2 -> hasPanels; else -> hasWave }
-                // The side screens carry their own colours while the house lights are up, film or not
-                val idle = i == 2 && houseLightsUp
-                if (!present || !(active || idle || !job.blackDone)) continue
+                // The side screens follow the poster's own timeline, film or not
+                val wanted = if (i == 2) wantedPosterStep() != room.panelStep else active || !job.blackDone
+                if (!present || !wanted) continue
                 val ratio = if (timeSeconds < job.last) 99f else (timeSeconds - job.last) / job.step
                 if (ratio >= bestRatio) { best = i; bestRatio = ratio }
             }
@@ -304,12 +297,10 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
             when (best) {
                 0 -> paintWall(room, spec, strength, pictureOf())
                 1 -> paintSmall(room, spec, strength, pictureOf())
-                2 -> if (houseLightsUp) paintIdlePanels(room, panelSpec!!, timeSeconds)
-                     else paintPanels(room, panelSpec!!, spec, timeSeconds, pictureOf())
+                2 -> paintPosterScreens(room, panelSpec!!)
                 else -> paintWave(room, wave!!, timeSeconds)
             }
-            // The screens still have to be put back to the film's colours (or black) once the lights go down
-            job.blackDone = !active && !(best == 2 && houseLightsUp)
+            if (best != 2) job.blackDone = !active
             val spent = System.nanoTime() - t0
             job.runs++
             job.costNs += spent
@@ -344,50 +335,83 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         }
     }
 
-    private var lastIdlePanelsSeconds = -100f
-
     // The version of the room whose lights were painted last
     private var shownEntity: Entity? = null
 
-    /** The side screens with the house lights up: slow colours of their own, redrawn a few times a second. */
-    private fun paintIdlePanels(room: Bound, panelSpec: PanelWall.Spec, timeSeconds: Float) {
-        if (!due(timeSeconds, lastIdlePanelsSeconds, IDLE_PANEL_STEP_SECONDS)) return
-        lastIdlePanelsSeconds = timeSeconds
-        room.panelPlus?.let {
-            room.panelPlusTexture = paint(it, PanelWall.idlePixels(panelSpec, timeSeconds, plusWall = true),
-                panelSpec.textureW, panelSpec.textureH, room.panelPlusTexture)
-        }
-        room.panelMinus?.let {
-            room.panelMinusTexture = paint(it, PanelWall.idlePixels(panelSpec, timeSeconds, plusWall = false),
-                panelSpec.textureW, panelSpec.textureH, room.panelMinusTexture)
-        }
+    // --- The film's poster on the side screens ---
+
+    /** A poster at one brightness step, already made into bitmaps by the worker thread. */
+    private class Dimmed(val step: Int, val plus: Bitmap, val minus: Bitmap)
+
+    private var posterPlus: IntArray? = null
+    private var posterMinus: IntArray? = null
+    private var posterShownAtMs = 0L
+    private var posterSpec: PanelWall.Spec? = null
+
+    @Volatile private var dimmed: Dimmed? = null
+    private val dimming = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
+        Thread(task, "PosterDimming").also { it.isDaemon = true }
     }
 
-    private fun paintPanels(room: Bound, roomPanels: PanelWall.Spec, spec: ScreenGlow.Spec, timeSeconds: Float, picture: ScreenGlow.Picture) {
-        val panelSpec = if (waveSpeed == 1f) roomPanels else roomPanels.copy(speedMps = roomPanels.speedMps * waveSpeed)
-        // The picture carried on: the strips of the picture's edges, if they are being read (they come with the next reading)
-        val left = filmShown.leftPicture
-        val right = filmShown.rightPicture
-        if (sidePictures && left != null && right != null) {
-            // The model's +x wall is the picture's left (see MIRROR_GLOW_X)
-            room.panelPlus?.let {
-                room.panelPlusTexture = paint(it, PanelWall.picturePixels(if (MIRROR_GLOW_X) left else right, panelSpec, picture, haloGain),
-                    panelSpec.textureW, panelSpec.textureH, room.panelPlusTexture)
-            }
-            room.panelMinus?.let {
-                room.panelMinusTexture = paint(it, PanelWall.picturePixels(if (MIRROR_GLOW_X) right else left, panelSpec, picture, haloGain),
-                    panelSpec.textureW, panelSpec.textureH, room.panelMinusTexture)
-            }
+    /** The poster appears on the side screens now (see [PosterTimeline]); one strip of pixels for each wall. */
+    fun showPoster(plus: IntArray, minus: IntArray, spec: PanelWall.Spec) {
+        posterPlus = plus
+        posterMinus = minus
+        posterSpec = spec
+        posterShownAtMs = android.os.SystemClock.elapsedRealtime()
+        dimmed = null
+    }
+
+    /** The side screens go dark (the film is over). */
+    fun clearPoster() {
+        posterPlus = null
+        posterMinus = null
+        dimmed = null
+    }
+
+    /** The brightness step the side screens should be at now: 0 when there is no poster. */
+    private fun wantedPosterStep(): Int {
+        if (posterPlus == null) return 0
+        return PosterTimeline.step((android.os.SystemClock.elapsedRealtime() - posterShownAtMs) / 1000f)
+    }
+
+    /**
+     * Put the side screens at the poster's brightness for now. The dimmed poster is made on a worker thread (it is
+     * a big picture), one step behind: the screens show the last one made while the next is being prepared.
+     */
+    private fun paintPosterScreens(room: Bound, spec: PanelWall.Spec) {
+        val want = wantedPosterStep()
+        if (want == room.panelStep) return
+        val plus = posterPlus
+        val minus = posterMinus
+        if (want == 0 || plus == null || minus == null) {
+            val black = PanelWall.black(spec)
+            room.panelPlus?.let { room.panelPlusTexture = paint(it, black, spec.textureW, spec.textureH, room.panelPlusTexture) }
+            room.panelMinus?.let { room.panelMinusTexture = paint(it, black, spec.textureW, spec.textureH, room.panelMinusTexture) }
+            room.panelStep = 0
             return
         }
-        // The model's +x wall is the picture's left (see MIRROR_GLOW_X)
-        room.panelPlus?.let {
-            room.panelPlusTexture = paint(it, PanelWall.pixels(panelHistory, timeSeconds, panelSpec,
-                MIRROR_GLOW_X, picture, spec, haloGain), panelSpec.textureW, panelSpec.textureH, room.panelPlusTexture)
+        dimmed?.let { ready ->
+            dimmed = null
+            room.panelPlus?.let { room.panelPlusTexture = paintBitmap(it, ready.plus, room.panelPlusTexture) }
+            room.panelMinus?.let { room.panelMinusTexture = paintBitmap(it, ready.minus, room.panelMinusTexture) }
+            room.panelStep = ready.step
         }
-        room.panelMinus?.let {
-            room.panelMinusTexture = paint(it, PanelWall.pixels(panelHistory, timeSeconds, panelSpec,
-                !MIRROR_GLOW_X, picture, spec, haloGain), panelSpec.textureW, panelSpec.textureH, room.panelMinusTexture)
+        if (want != room.panelStep && dimming.compareAndSet(false, true)) {
+            worker.execute {
+                try {
+                    val level = want.toFloat() / PosterTimeline.STEPS
+                    val scratch = IntArray(plus.size)
+                    PanelWall.dimmed(plus, level, scratch)
+                    val p = Bitmap.createBitmap(scratch, spec.textureW, spec.textureH, Bitmap.Config.ARGB_8888)
+                    PanelWall.dimmed(minus, level, scratch)
+                    val m = Bitmap.createBitmap(scratch, spec.textureW, spec.textureH, Bitmap.Config.ARGB_8888)
+                    dimmed = Dimmed(want, p, m)
+                } finally {
+                    dimming.set(false)
+                }
+            }
         }
     }
 
@@ -426,8 +450,11 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
     }
 
     /** Give [material] a texture made of [pixels], and drop the one it had. */
-    private fun paint(material: SceneMaterial, pixels: IntArray, w: Int, h: Int, old: SceneTexture?): SceneTexture {
-        val fresh = SceneTexture(Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888), GLOW_SAMPLER)
+    private fun paint(material: SceneMaterial, pixels: IntArray, w: Int, h: Int, old: SceneTexture?): SceneTexture =
+        paintBitmap(material, Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888), old)
+
+    private fun paintBitmap(material: SceneMaterial, bitmap: Bitmap, old: SceneTexture?): SceneTexture {
+        val fresh = SceneTexture(bitmap, GLOW_SAMPLER)
         material.setAlbedoTexture(fresh)
         old?.destroy()
         return fresh
@@ -461,7 +488,6 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         history.clear()
         flashHistory.clear()
         flashWallsBlack = false
-        panelHistory.clear()
         seatShown.fill(0f)
         jobs.forEach { it.last = -100f; it.blackDone = false }
         wallPainted.colors = null
@@ -554,9 +580,8 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         // The side screens of the Panorama room (scripts/build_panorama.py): the model's +x wall and the other
         const val PANEL_PLUS_MATERIAL = "Panel_P"
         const val PANEL_MINUS_MATERIAL = "Panel_M"
-        const val PANEL_HISTORY_STEP_SECONDS = 0.033f
-        // The side screens are redrawn as often as the frames allow, up to 30 times a second
-        const val PANEL_STEP_SECONDS = 0.033f
+        // The poster's brightness changes in steps: no need to look for the next one more often than this
+        const val PANEL_STEP_SECONDS = 0.05f
         // One frame of the lights may spend this long on repaints before the rest wait for the next frame
         const val FRAME_BUDGET_NS = 2_500_000L
         // The rims of the Panorama's seats: nearly black, and lit by the film's overall colour
@@ -571,8 +596,6 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         const val WAVE_TAIL_SECONDS = 4f
         /** A flash fades within this long of reaching a part of the room. */
         const val FLASH_TAIL_SECONDS = 1f
-        // A cut is a jump of the picture's overall colour this big (the three channels added up)
-        const val CUT_THRESHOLD = 0.45f
         const val CUT_PULSE = 1f
         const val BEAT_PULSE = 0.7f
         // At the top of a flash the wave carries this much more light
@@ -581,8 +604,6 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         const val GLOW_STEP_SECONDS = 0.033f   // the small surfaces: 30 times a second
         const val GLOW_WALL_STEP_SECONDS = 0.066f   // the wall glow is the big texture: about 15 times a second
         const val WAVE_STEP_SECONDS = 0.05f     // 20 times a second
-        /** The side screens' own colours move about once a second: fifteen redraws a second keep it smooth. */
-        const val IDLE_PANEL_STEP_SECONDS = 0.066f
         const val UNCHANGED_EPSILON = 0.003f
         const val EASE_PER_SECOND = 8f
         const val FOLLOW_AMOUNT = 0.55f   // how far the lights take the film's hue (they keep some of their warm own)

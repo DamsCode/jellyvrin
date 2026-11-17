@@ -110,6 +110,15 @@ class JellyVRinActivity : AppSystemActivity() {
     private const val KEY_ENLARGE_NARROW = "enlarge_narrow_video"
     // An enlarged picture stands this far in front of the screen, clear of the drapes above the frame
     private const val ENLARGED_FORWARD_M = 0.45f
+
+    /** The poster shown on the side screens is fetched this many pixels wide (the screens show it much smaller). */
+    private const val POSTER_MAX_WIDTH = 480
+
+    /**
+     * The lights read the bass this much ahead of the position being heard: measured on a recording, they came about
+     * 60 ms after the sound, which is a little late.
+     */
+    private const val SOUND_LIGHT_LEAD_MS = 40L
   }
 
   private val activityScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
@@ -572,6 +581,7 @@ class JellyVRinActivity : AppSystemActivity() {
     filmActive = false
     filmWatcher.stop()
     roomLights.setFilmColors(null)
+    roomLights.clearPoster()
     nowPlayingItemId = null
     clearPendingResume()
     setHouseLights(on = true)
@@ -615,7 +625,31 @@ class JellyVRinActivity : AppSystemActivity() {
       filmActive = true
       setHouseLights(on = false)
       if (currentExperience()?.glow != null) filmWatcher.start()
+      showFilmPoster(request.item.id)
       showPlayerControls()
+    }
+  }
+
+  /**
+   * The film's poster on the side screens of a room that has them, once it has been fetched: it fades in as the film
+   * starts and out a little later (see [PosterTimeline]).
+   */
+  private fun showFilmPoster(itemId: java.util.UUID) {
+    val panels = currentExperience()?.glow?.panels ?: return
+    activityScope.launch {
+      val url = jellyfinClient.getPosterUrl(itemId, POSTER_MAX_WIDTH) ?: return@launch
+      val poster = com.quest.jellyvrin.streaming.PosterLoader.load(url) ?: return@launch
+      val (plus, minus) = withContext(Dispatchers.Default) {
+        val pixels = IntArray(poster.width * poster.height)
+        poster.getPixels(pixels, 0, poster.width, 0, 0, poster.width, poster.height)
+        PanelWall.posterPixels(pixels, poster.width, poster.height, panels, PanelWall.FLIP_PLUS_WALL) to
+            PanelWall.posterPixels(pixels, poster.width, poster.height, panels, PanelWall.FLIP_MINUS_WALL)
+      }
+      // The film may have ended while the poster was on its way
+      if (filmActive && nowPlayingItemId == itemId) {
+        Log.i(TAG, "Poster ${poster.width}x${poster.height} on the side screens")
+        roomLights.showPoster(plus, minus, panels)
+      }
     }
   }
 
@@ -841,9 +875,6 @@ class JellyVRinActivity : AppSystemActivity() {
     roomLights.flashGain = options.flashGain
     roomLights.waveSpeed = options.waveSpeed.factor
     filmWatcher.intervalMs = options.colourRefresh.intervalMs
-    filmWatcher.wantPictures = options.sideScreens.showsPicture
-    if (options.sideScreens.showsPicture) filmWatcher.pictureReach = options.sideScreens.reach
-    roomLights.sidePictures = options.sideScreens.showsPicture
     roomLights.easePerSecond = options.colourRefresh.perSecond.toFloat()
     roomLights.reactToSound = options.reactToSound
     // Turned off while paused: bring the room back to its film lighting; turned on: re-evaluate
@@ -884,7 +915,7 @@ class JellyVRinActivity : AppSystemActivity() {
     if (now - lightsCostSince >= 10_000L && lightsCostFrames > 0) {
       Log.i(TAG, "Room lights: ${"%.2f".format(lightsCostNs / 1e6 / lightsCostFrames)} ms per frame on average, " +
           "${"%.2f".format(lightsCostMaxNs / 1e6)} ms at worst, $lightsCostFrames frames in ${(now - lightsCostSince) / 1000} s; " +
-          "bass peaked at ${"%.2f".format(lightsBassMax)}; repaints: ${roomLights.costReport()}")
+          "bass peaked at ${"%.2f".format(lightsBassMax)}, sound queued ${exoPlayerSource.bassMeter.lastAheadMs} ms ahead; repaints: ${roomLights.costReport()}")
       lightsCostNs = 0; lightsCostMaxNs = 0; lightsCostFrames = 0; lightsCostSince = now; lightsBassMax = 0f
     }
   }
@@ -905,10 +936,12 @@ class JellyVRinActivity : AppSystemActivity() {
     val shown = if (!houseLightsOn && movieModelEntity != null) movieModelEntity else environmentModelEntity
     val seconds = (android.os.SystemClock.elapsedRealtime() % 3_600_000L) / 1000f
     val spec = currentExperience()?.glow ?: ScreenGlow.NIGHT_CITY
-    if (filmActive) roomLights.setBassLevel(exoPlayerSource.bassMeter.level)
+    // The bass of what is being heard now: the meter sees the sound a few hundred milliseconds before it is played
+    val bass = if (filmActive) exoPlayerSource.bassMeter.levelAt(exoPlayerSource.positionMs + SOUND_LIGHT_LEAD_MS) else 0f
+    if (filmActive) roomLights.setBassLevel(bass)
     roomLights.update(shown, seconds, spec) { filmPicture(spec) }
     if (BuildConfig.DEBUG) {
-      lightsBassMax = maxOf(lightsBassMax, exoPlayerSource.bassMeter.level)
+      lightsBassMax = maxOf(lightsBassMax, bass)
       logLightsCost(System.nanoTime() - started)
     }
   }

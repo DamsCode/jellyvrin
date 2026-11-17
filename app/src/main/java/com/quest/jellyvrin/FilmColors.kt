@@ -12,10 +12,6 @@ import android.view.Surface
  * Colours along the picture's edges, RGB in 0..1, three floats per segment.
  * [top] and [bottom] run left to right; [left] and [right] run top to bottom. [average] is the whole
  * picture's colour.
- *
- * [leftPicture] and [rightPicture] are small pictures of the outer strip of each side, only read when something
- * asks for them: [FilmColorSampler.PICTURE_W] columns by [FilmColorSampler.PICTURE_H] rows, three floats a cell, rows
- * from the top. Column 0 is the picture's own edge and the columns go inward, on both sides.
  */
 class EdgeColors(
     val top: FloatArray,
@@ -23,11 +19,8 @@ class EdgeColors(
     val right: FloatArray,
     val bottom: FloatArray = FloatArray(FilmColorSampler.TOP_SEGMENTS * 3),
     val average: FloatArray = FloatArray(3),
-    var leftPicture: FloatArray? = null,
-    var rightPicture: FloatArray? = null,
 ) {
-    fun copy() = EdgeColors(top.copyOf(), left.copyOf(), right.copyOf(), bottom.copyOf(), average.copyOf(),
-        leftPicture?.copyOf(), rightPicture?.copyOf())
+    fun copy() = EdgeColors(top.copyOf(), left.copyOf(), right.copyOf(), bottom.copyOf(), average.copyOf())
 
     /**
      * The same colours smoothed along each edge, a Gaussian [sigma] segments wide: a patch of
@@ -39,8 +32,6 @@ class EdgeColors(
         FilmColorSampler.blurSegments(right, sigma),
         FilmColorSampler.blurSegments(bottom, sigma),
         average,
-        leftPicture,
-        rightPicture,
     )
 
     companion object {
@@ -59,13 +50,6 @@ class EdgeColors(
 object FilmColorSampler {
     const val TOP_SEGMENTS = 128
     const val SIDE_SEGMENTS = 64
-
-    /** The pictures of the two outer strips (see [EdgeColors]): a sixth of the picture's width, full height. */
-    const val PICTURE_W = 32
-    const val PICTURE_H = 96
-
-    /** How much of the picture's width each side strip takes, by default: a sixth. */
-    const val PICTURE_REACH = 1f / 6f
 
     // A row/column darker than this on average counts as a letterbox bar.
     private const val BAR_THRESHOLD = 0.035f
@@ -136,13 +120,8 @@ object FilmColorSampler {
         out[at] = cr; out[at + 1] = cg; out[at + 2] = cb
     }
 
-    /**
-     * Average the picture's top, left and right edge strips into segments. With [withPictures] it also reads the
-     * outer sixth of each side as a small picture, for the side screens that carry the picture on.
-     */
-    fun sample(
-        pixels: IntArray, w: Int, h: Int, withPictures: Boolean = false, pictureReach: Float = PICTURE_REACH,
-    ): EdgeColors {
+    /** Average the picture's top, left, right and bottom edge strips into segments. */
+    fun sample(pixels: IntArray, w: Int, h: Int): EdgeColors {
         val (l, t, r, b) = contentBounds(pixels, w, h)
         val cw = r - l
         val ch = b - t
@@ -171,23 +150,6 @@ object FilmColorSampler {
         val whole = FloatArray(3)
         average(pixels, w, l, t, r, b, whole, 0)
         val colors = EdgeColors(top, left, right, bottomEdge, whole)
-        if (withPictures) {
-            colors.leftPicture = FloatArray(PICTURE_W * PICTURE_H * 3)
-            colors.rightPicture = FloatArray(PICTURE_W * PICTURE_H * 3)
-            val reach = (cw * pictureReach).toInt().coerceAtLeast(PICTURE_W.coerceAtMost(cw))
-            for (row in 0 until PICTURE_H) {
-                val y0 = t + ch * row / PICTURE_H
-                val y1 = (t + ch * (row + 1) / PICTURE_H).coerceAtLeast(y0 + 1).coerceAtMost(b)
-                for (col in 0 until PICTURE_W) {
-                    // Column 0 is the picture's own edge: the left strip reads inward from it, the right one too
-                    val d0 = reach * col / PICTURE_W
-                    val d1 = (reach * (col + 1) / PICTURE_W).coerceAtLeast(d0 + 1)
-                    val at = (row * PICTURE_W + col) * 3
-                    average(pixels, w, l + d0, y0, (l + d1).coerceAtMost(r), y1, colors.leftPicture!!, at, boost = 1f)
-                    average(pixels, w, (r - d1).coerceAtLeast(l), y0, r - d0, y1, colors.rightPicture!!, at, boost = 1f)
-                }
-            }
-        }
         return colors
     }
 
@@ -225,27 +187,6 @@ object FilmColorSampler {
         blendInto(current.right, target.right, amount)
         blendInto(current.bottom, target.bottom, amount)
         blendInto(current.average, target.average, amount)
-        current.leftPicture = blendedPicture(current.leftPicture, target.leftPicture, amount)
-        current.rightPicture = blendedPicture(current.rightPicture, target.rightPicture, amount)
-    }
-
-    /**
-     * A strip picture moved toward [target]. The first reading is taken at once; with no target (no film, or the
-     * pictures not asked for) the picture fades to black and is dropped once it has.
-     */
-    private fun blendedPicture(current: FloatArray?, target: FloatArray?, amount: Float): FloatArray? {
-        if (target == null) {
-            if (current == null) return null
-            var peak = 0f
-            for (i in current.indices) {
-                current[i] *= 1f - amount
-                if (current[i] > peak) peak = current[i]
-            }
-            return if (peak < 0.004f) null else current
-        }
-        if (current == null) return target.copyOf()
-        blendInto(current, target, amount)
-        return current
     }
 }
 
@@ -266,9 +207,6 @@ class FilmWatcher(
         private const val SAMPLE_W = 256
         private const val SAMPLE_H = 144
 
-        // With the side screens carrying the picture on, a finer thumbnail: its outer strips are shown big
-        private const val DETAILED_W = 512
-        private const val DETAILED_H = 288
         private const val SLOW_DOWN_AFTER = 20
         private const val SLOW_INTERVAL_MS = 1000L
     }
@@ -287,12 +225,6 @@ class FilmWatcher(
 
     /** The time between two readings of the picture. */
     @Volatile var intervalMs = 125L
-
-    /** Also read the outer strips of the picture as small pictures (for the side screens that carry it on). */
-    @Volatile var wantPictures = false
-
-    /** How much of the picture's width the outer strips take (see [FilmColorSampler.PICTURE_REACH]). */
-    @Volatile var pictureReach = FilmColorSampler.PICTURE_REACH
 
     fun start() {
         if (running) return
@@ -323,15 +255,6 @@ class FilmWatcher(
             scheduleNext()
             return
         }
-        // The thumbnail is finer while the side screens carry the picture on
-        val wantW = if (wantPictures) DETAILED_W else SAMPLE_W
-        val wantH = if (wantPictures) DETAILED_H else SAMPLE_H
-        if (wantW != sampleW) {
-            sampleW = wantW
-            sampleH = wantH
-            bitmap = Bitmap.createBitmap(sampleW, sampleH, Bitmap.Config.ARGB_8888)
-            pixels = IntArray(sampleW * sampleH)
-        }
         try {
             PixelCopy.request(surface, bitmap, { result -> onCopied(result) }, h)
         } catch (e: IllegalArgumentException) {
@@ -349,7 +272,7 @@ class FilmWatcher(
                 Log.i(TAG, "Film colours: reading the video surface works")
             }
             bitmap.getPixels(pixels, 0, sampleW, 0, 0, sampleW, sampleH)
-            val fresh = FilmColorSampler.sample(pixels, sampleW, sampleH, wantPictures, pictureReach)
+            val fresh = FilmColorSampler.sample(pixels, sampleW, sampleH)
             mainHandler.post { if (running) onColors(fresh) }
         } else {
             // The surface is not readable right after a film starts, and again while the

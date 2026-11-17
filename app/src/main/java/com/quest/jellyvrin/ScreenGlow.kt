@@ -65,7 +65,7 @@ object ScreenGlow {
         val wave: LightWave.Spec? = null,
         /** Smooths the picture-edge colours along each edge, this many segments: blotches become gradients. */
         val edgeBlur: Float = 0f,
-        /** Screens along the side walls that carry on the picture, if the room has them (see PanelWall). */
+        /** Screens along the side walls that show the film's poster, if the room has them (see PanelWall). */
         val panels: PanelWall.Spec? = null,
     )
 

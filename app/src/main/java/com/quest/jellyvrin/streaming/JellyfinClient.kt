@@ -354,6 +354,25 @@ class JellyfinClient(private val context: Context) {
     fun getArtworkUrls(itemId: UUID): List<String> =
         baseUrl?.let { artworkUrls(it, itemId, accessToken) } ?: emptyList()
 
+    /**
+     * The URL of the poster to show for [itemId], at most [maxWidth] wide: the item's own, or its series' for an
+     * episode (an episode's own picture is a still from the film, not a poster). Null while not signed in.
+     */
+    suspend fun getPosterUrl(itemId: UUID, maxWidth: Int): String? {
+        val base = baseUrl ?: return null
+        var posterId = itemId
+        val client = api
+        if (client != null) {
+            try {
+                val item = withContext(Dispatchers.IO) { client.userLibraryApi.getItem(itemId, userId).content }
+                if (item.type == BaseItemKind.EPISODE) item.seriesId?.let { posterId = it }
+            } catch (e: Exception) {
+                Log.w(TAG, "Poster: could not look up $itemId, using its own picture: ${e.message}")
+            }
+        }
+        return posterUrl(base, posterId, accessToken, maxWidth)
+    }
+
     /** Construct a poster image URL for an item. */
     fun getImageUrl(itemId: UUID): String? {
         val url = baseUrl ?: return null
@@ -752,3 +771,7 @@ fun artworkUrls(baseUrl: String, itemId: UUID, accessToken: String?): List<Strin
     "$baseUrl/Items/$itemId/Images/Backdrop/0?maxWidth=960&quality=70&api_key=$accessToken",
     "$baseUrl/Items/$itemId/Images/Primary?maxWidth=960&quality=70&api_key=$accessToken",
 )
+
+/** The URL of an item's poster (its Primary image), scaled to at most [maxWidth] pixels wide. */
+fun posterUrl(baseUrl: String, itemId: UUID, accessToken: String?, maxWidth: Int): String =
+    "$baseUrl/Items/$itemId/Images/Primary?maxWidth=$maxWidth&quality=85&api_key=$accessToken"
