@@ -568,7 +568,7 @@ class JellyfinClient(private val context: Context) {
 
     /** Report current playback progress (call periodically and on pause). */
     suspend fun reportPlaybackProgress(itemId: UUID, positionTicks: Long, isPaused: Boolean = false) {
-        val client = api ?: return
+        val client = api ?: run { Log.w(TAG, "Playback progress not reported: no session"); return }
         try {
             withContext(Dispatchers.IO) {
                 client.playStateApi.reportPlaybackProgress(
@@ -584,6 +584,7 @@ class JellyfinClient(private val context: Context) {
                     ),
                 )
             }
+            Log.i(TAG, "Reported playback progress: $itemId at ${positionTicks / 10_000}ms, paused=$isPaused")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to report playback progress", e)
         }

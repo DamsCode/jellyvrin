@@ -19,6 +19,8 @@ class PlaybackReporter(
     private val jellyfinClient: JellyfinClient,
     private val positionProvider: PositionProvider,
     private val scope: CoroutineScope,
+    /** Whether the film is paused right now: the server is told, so that its "now playing" shows it. */
+    private val isPausedProvider: () -> Boolean = { false },
 ) {
 
     private var currentItemId: UUID? = null
@@ -56,11 +58,11 @@ class PlaybackReporter(
         Log.i(TAG, "Stopped reporting for $itemId at ${positionMs}ms (pre-captured)")
     }
 
-    /** Report current position immediately (e.g., on pause). */
+    /** Report current position and whether the film is paused right now, immediately (on pause and on resume). */
     suspend fun reportCurrentPosition() {
         val itemId = currentItemId ?: return
         val positionTicks = positionProvider.currentPositionMs().coerceAtLeast(0) * TICKS_PER_MS
-        jellyfinClient.reportPlaybackProgress(itemId, positionTicks)
+        jellyfinClient.reportPlaybackProgress(itemId, positionTicks, isPaused = isPausedProvider())
     }
 
     /** Pause periodic reporting and send a progress update. Does NOT send a stopped event. */
@@ -78,7 +80,7 @@ class PlaybackReporter(
         val itemId = currentItemId ?: return
         if (reportingJob != null) return // Already reporting
         val positionTicks = positionProvider.currentPositionMs().coerceAtLeast(0) * TICKS_PER_MS
-        jellyfinClient.reportPlaybackProgress(itemId, positionTicks)
+        jellyfinClient.reportPlaybackProgress(itemId, positionTicks, isPaused = isPausedProvider())
         Log.i(TAG, "Resumed reporting for $itemId at ${positionTicks / TICKS_PER_MS}ms")
         launchPeriodicReporting(itemId)
     }
@@ -88,7 +90,7 @@ class PlaybackReporter(
             while (isActive) {
                 delay(REPORT_INTERVAL_MS)
                 val ticks = positionProvider.currentPositionMs().coerceAtLeast(0) * TICKS_PER_MS
-                jellyfinClient.reportPlaybackProgress(itemId, ticks)
+                jellyfinClient.reportPlaybackProgress(itemId, ticks, isPaused = isPausedProvider())
             }
         }
     }

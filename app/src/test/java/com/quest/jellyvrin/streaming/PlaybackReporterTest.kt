@@ -289,4 +289,62 @@ class PlaybackReporterTest {
         advanceTimeBy(10_001)
         coVerify(atLeast = 2) { client.reportPlaybackProgress(itemId, any(), any()) }
     }
+
+    @Test
+    fun `a report made when the film is paused says so, and one made when it plays says that`() = runTest {
+        val client = mockk<JellyfinClient>()
+        val itemId = UUID.randomUUID()
+        var paused = false
+        coEvery { client.reportPlaybackStart(any(), any()) } just Runs
+        coEvery { client.reportPlaybackProgress(any(), any(), any()) } just Runs
+        coEvery { client.reportPlaybackStopped(any(), any()) } just Runs
+        val reporter = PlaybackReporter(
+            jellyfinClient = client,
+            positionProvider = { 15_000L },
+            scope = backgroundScope,
+            isPausedProvider = { paused },
+        )
+        reporter.startReporting(itemId)
+
+        paused = true
+        reporter.reportCurrentPosition()
+        coVerify(exactly = 1) { client.reportPlaybackProgress(itemId, 150_000_000L, true) }
+
+        paused = false
+        reporter.reportCurrentPosition()
+        coVerify(exactly = 1) { client.reportPlaybackProgress(itemId, 150_000_000L, false) }
+    }
+
+    @Test
+    fun `the periodic report of a film left paused keeps saying it is paused`() = runTest {
+        val client = mockk<JellyfinClient>()
+        val itemId = UUID.randomUUID()
+        coEvery { client.reportPlaybackStart(any(), any()) } just Runs
+        coEvery { client.reportPlaybackProgress(any(), any(), any()) } just Runs
+        coEvery { client.reportPlaybackStopped(any(), any()) } just Runs
+        val reporter = PlaybackReporter(
+            jellyfinClient = client,
+            positionProvider = { 15_000L },
+            scope = backgroundScope,
+            isPausedProvider = { true },
+        )
+        reporter.startReporting(itemId)
+        advanceTimeBy(PlaybackReporter.REPORT_INTERVAL_MS * 2 + 1)
+        coVerify(exactly = 2) { client.reportPlaybackProgress(itemId, any(), true) }
+        coVerify(exactly = 0) { client.reportPlaybackProgress(itemId, any(), false) }
+    }
+
+    @Test
+    fun `stopping sends a stopped report at the position given, once`() = runTest {
+        val client = mockk<JellyfinClient>()
+        val itemId = UUID.randomUUID()
+        coEvery { client.reportPlaybackStart(any(), any()) } just Runs
+        coEvery { client.reportPlaybackProgress(any(), any(), any()) } just Runs
+        coEvery { client.reportPlaybackStopped(any(), any()) } just Runs
+        val reporter = PlaybackReporter(jellyfinClient = client, positionProvider = { 0L }, scope = backgroundScope)
+        reporter.startReporting(itemId)
+        reporter.stopReportingAtPosition(42_000L)
+        reporter.stopReportingAtPosition(42_000L)    // a second stop has nothing left to report
+        coVerify(exactly = 1) { client.reportPlaybackStopped(itemId, 420_000_000L) }
+    }
 }
