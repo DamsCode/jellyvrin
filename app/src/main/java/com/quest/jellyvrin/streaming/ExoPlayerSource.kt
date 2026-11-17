@@ -4,6 +4,8 @@ package com.quest.jellyvrin.streaming
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.Surface
 import androidx.annotation.OptIn
@@ -35,6 +37,7 @@ class ExoPlayerSource(context: Context) : StreamSource {
         private const val MAX_ERROR_RETRIES = 2
         private const val PROGRESS_BEFORE_RETRY_RESET_MS = 10_000L
         private const val STALL_REPORT_AFTER_S = 12L
+        private const val STALL_CHECK_MS = 2_000L
     }
 
     /** Listens to the sound on its way to the speakers; the room's lights read the bass from it. */
@@ -83,6 +86,16 @@ class ExoPlayerSource(context: Context) : StreamSource {
 
     // What the video pipeline has done so far for the current film, for diagnostics
     private var bufferingSinceMs = 0L
+
+    // A film that waits too long for its data is asked again (see StallRecovery)
+    private val stallHandler = Handler(Looper.getMainLooper())
+    private var stallRetries = 0
+    private val stallWatch = object : Runnable {
+        override fun run() {
+            checkStall()
+            stallHandler.postDelayed(this, STALL_CHECK_MS)
+        }
+    }
     private var videoDecoderName: String? = null
     private var firstFrameRendered = false
     private var videoCodecError: String? = null
@@ -106,6 +119,7 @@ class ExoPlayerSource(context: Context) : StreamSource {
     override val mediaInfo: StateFlow<MediaInfo?> = _mediaInfo.asStateFlow()
 
     init {
+        stallHandler.postDelayed(stallWatch, STALL_CHECK_MS)
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 when (playbackState) {
@@ -460,6 +474,32 @@ class ExoPlayerSource(context: Context) : StreamSource {
         return "Stuck ${stuckS}s. $video | decoder=${videoDecoderName ?: "none started"} " +
             "| first frame=${if (firstFrameRendered) "yes" else "no"} | buffered=${bufferedS}s " +
             "| errors=$playerErrorCount ${lastPlayerError ?: ""} ${videoCodecError ?: ""}"
+    }
+
+    /** Every couple of seconds: has the film been waiting for its data long enough to ask for it again? */
+    private fun checkStall() {
+        if (isBumperPlaying || player.playbackState != Player.STATE_BUFFERING || bufferingSinceMs == 0L) {
+            stallRetries = 0
+            return
+        }
+        val stuckS = (android.os.SystemClock.elapsedRealtime() - bufferingSinceMs) / 1000
+        when (StallRecovery.next(stuckS, stallRetries, player.playWhenReady)) {
+            StallRecovery.Action.SEEK_AGAIN -> {
+                stallRetries++
+                Log.w(TAG, "Waiting for data for ${stuckS}s: jumping again to ${player.currentPosition}ms (try $stallRetries)")
+                player.seekTo(player.currentPosition)
+            }
+            StallRecovery.Action.LOAD_AGAIN -> {
+                stallRetries++
+                Log.w(TAG, "Still waiting after ${stuckS}s: loading the film again at ${player.currentPosition}ms (try $stallRetries)")
+                val item = player.currentMediaItem
+                if (item != null) {
+                    player.setMediaItem(item, player.currentPosition)
+                    player.prepare()
+                }
+            }
+            StallRecovery.Action.NONE -> {}
+        }
     }
 
     /** The headset's decoders for this format and whether each accepts it. */
