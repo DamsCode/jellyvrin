@@ -224,6 +224,7 @@ class JellyVRinActivity : AppSystemActivity() {
         jellyfinClient = jellyfinClient,
         positionProvider = { exoPlayerSource.player.currentPosition },
         scope = activityScope,
+        isPausedProvider = { !exoPlayerSource.player.playWhenReady },
     )
     Log.i(TAG, "ExoPlayer, Jellyfin client, and playback reporter initialized")
 

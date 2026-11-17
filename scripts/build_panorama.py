@@ -412,6 +412,11 @@ def build_panels(side):
 WAVE_Y0, WAVE_Y1 = 2.0, DEPTH
 WAVE_WALL_X = HALF_W - PILLAR_D - 0.05      # in front of the pillars
 FLOOR_GLOW_X0, FLOOR_GLOW_X1, FLOOR_GLOW_Y0, FLOOR_GLOW_Y1, FLOOR_GLOW_Z = -7.4, 7.4, 0.05, 1.25, 0.605
+# The wall behind the screen, painted by the app with the film's colours spilling out round the picture (ScreenGlow.PANORAMA
+# must agree). It lies just against the wall, behind the black bezel (which reaches 0.14 m out) and in front of the ribs
+# above the screen (0.07 m out), between the pilasters (they stand 0.4 m out of the wall at +-8.1 m); it is drawn
+# additively, so where it is black it adds nothing.
+GLOW_X0, GLOW_X1, GLOW_Z0, GLOW_Z1, GLOW_Y = -8.05, 8.05, 0.1, 9.95, 0.09
 
 
 def build_light_panels():
@@ -432,6 +437,12 @@ def build_light_panels():
     # u across, v: 0 against the screen wall, 1 at the far edge (row 0 of the picture)
     g.quad([(FLOOR_GLOW_X0, FLOOR_GLOW_Y0, z), (FLOOR_GLOW_X1, FLOOR_GLOW_Y0, z),
             (FLOOR_GLOW_X1, FLOOR_GLOW_Y1, z), (FLOOR_GLOW_X0, FLOOR_GLOW_Y1, z)], [(0, 0), (1, 0), (1, 1), (0, 1)])
+    objs.append(g.build())
+    g = Soup("Glow_Screen")
+    y = GLOW_Y
+    # u across (left to right of the model's x), v up: 0 at the bottom (GLOW_Z0), 1 at the top (GLOW_Z1)
+    g.quad([(GLOW_X0, y, GLOW_Z0), (GLOW_X1, y, GLOW_Z0), (GLOW_X1, y, GLOW_Z1), (GLOW_X0, y, GLOW_Z1)],
+           [(0, 0), (1, 0), (1, 1), (0, 1)])
     objs.append(g.build())
     return objs
 
@@ -521,7 +532,7 @@ def make_scene():
     white.file_format = "PNG"
     os.makedirs(FLAT_DIR, exist_ok=True)
     white.save()
-    for name in ("Panel_P", "Panel_M", "Glow_WallL", "Glow_WallR", "Glow_Ceiling", "Glow_Floor"):
+    for name in ("Panel_P", "Panel_M", "Glow_WallL", "Glow_WallR", "Glow_Ceiling", "Glow_Floor", "Glow_Screen"):
         REG[name] = image_material(name, white)
     mats = build_materials()
     log("Building geometry...")
@@ -536,6 +547,10 @@ def make_scene():
         # The live parts are drawn by the app, not baked: they must not block the light on its way to the walls
         # (Glow_WallL/R stand a hand's breadth in front of them). The dark version still has them in the way.
         for obj in live:
+            obj.visible_shadow = obj.visible_diffuse = obj.visible_glossy = obj.visible_transmission = False
+    # The wall glow is drawn by the app in both versions and must not shade the wall behind it from the lights
+    for obj in live:
+        if obj.name == "Glow_Screen":
             obj.visible_shadow = obj.visible_diffuse = obj.visible_glossy = obj.visible_transmission = False
     build_lights()
     return objs, live

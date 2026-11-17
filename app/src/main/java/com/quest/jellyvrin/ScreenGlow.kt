@@ -67,6 +67,13 @@ object ScreenGlow {
         val edgeBlur: Float = 0f,
         /** Screens along the side walls that show the film's poster, if the room has them (see PanelWall). */
         val panels: PanelWall.Spec? = null,
+        /**
+         * Rounds the glow's shape. 0: the light spreads from the picture's rectangle, so its outline is a rectangle with
+         * rounded corners, however far it goes. With a radius [cornerRoundM] the light spreads as if the picture were a
+         * shorter bar with this much of its length turned into the roundness: the glow is brightest along the picture's
+         * edges and dies off toward the corners, a soft oval and not a frame.
+         */
+        val cornerRoundM: Float = 0f,
     )
 
     /**
@@ -161,13 +168,19 @@ object ScreenGlow {
     )
 
     /**
-     * scripts/build_panorama.py: the screen of "Panorama" is the Multiplex's, but the room has no wall
-     * glow, only screens along its side walls: the colour treatment here is theirs.
+     * scripts/build_panorama.py: GLOW_* and FLOOR_GLOW_*; the screen of "Panorama" is the Multiplex's. Its wall glow
+     * (the light that spills out round the picture, behind the black bezel) fills the wall between the pilasters, which
+     * stand 0.4 m out of the side walls: x = +-8.05 m. There is none on the ceiling in front of the screen. The walls and ceiling take the screen's colour as a wave, the stage
+     * reflects it, and the screens along the side walls show the film's poster.
      */
     val PANORAMA = Spec(
-        x0 = -8.9f, x1 = 8.9f, z0 = 0.1f, z1 = 9.95f,
-        reachM = 1.3f, holeInPicture = false, textureW = 8, textureH = 8,
+        x0 = -8.05f, x1 = 8.05f, z0 = 0.1f, z1 = 9.95f,
+        reachM = 1.8f, holeInPicture = false, textureW = 256, textureH = 128,
         nominal = MULTIPLEX.nominal,
+        // No light on the ceiling in front of the screen: a first version had it and did not please
+        // A long soft tail in the shape of an oval: a first version with a crisp band round the picture, ending sharply
+        // at the pilasters, read as a lit rectangle
+        strength = 0.85f, falloffPower = 1f, edgeFadeM = 1.0f, cornerRoundM = 2.5f,
         contrast = 1.15f, whiteRemoval = 0.15f, saturation = 1.3f, edgeBlur = 6.7f,
         panels = PanelWall.PANORAMA,
         // The walls and ceiling take the screen's colour, and the stage reflects it
@@ -200,7 +213,7 @@ object ScreenGlow {
                 val dx = max(abs(x) - picture.halfW, 0f)
                 val dz = max(abs(z - picture.centreZ) - picture.halfH, 0f)
                 if (spec.holeInPicture && dx == 0f && dz == 0f) continue
-                weights[row * w + col] = falloff(hypot(dx, dz) / spec.reachM, spec.falloffPower) *
+                weights[row * w + col] = falloff(glowDistance(x, z, dx, dz, picture, spec) / spec.reachM, spec.falloffPower) *
                     edgeWindow(x, z, spec)
             }
         }
@@ -437,6 +450,19 @@ object ScreenGlow {
         val x = v.coerceIn(0f, 1f) * CURVE_STEPS
         val i = x.toInt().coerceAtMost(CURVE_STEPS - 1)
         return curve[i] + (curve[i + 1] - curve[i]) * (x - i)
+    }
+
+    /**
+     * How far the point ([x], [z]) is from the picture, for the light to spread by: [dx] and [dz] are its distances
+     * beyond the picture's sides and top or bottom. Level with an edge it is the distance to that edge; toward the
+     * corners it is longer when the spec rounds the shape ([Spec.cornerRoundM]), so that the glow is an oval.
+     */
+    internal fun glowDistance(x: Float, z: Float, dx: Float, dz: Float, picture: Picture, spec: Spec): Float {
+        val r = spec.cornerRoundM
+        if (r <= 0f) return hypot(dx, dz)
+        val ix = max(abs(x) - (picture.halfW - r), 0f)
+        val iz = max(abs(z - picture.centreZ) - (picture.halfH - r), 0f)
+        return max(hypot(ix, iz) - r, 0f)
     }
 
     /** How much light is left at [t] reaches from the picture's edge. */

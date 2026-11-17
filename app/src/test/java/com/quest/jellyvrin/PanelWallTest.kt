@@ -102,3 +102,68 @@ class PanelWallTest {
         assertEquals(7, s.panels)
     }
 }
+
+class PanoramaGlowTest {
+    @Test
+    fun `the wall glow of the panorama fits between its pilasters and is a real texture`() {
+        val g = ScreenGlow.PANORAMA
+        // the pilasters stand 0.4 m out of the side walls at 8.5 m (scripts/build_panorama.py)
+        assertTrue(g.x1 <= 8.5f - 0.4f && -g.x0 <= 8.5f - 0.4f)
+        assertEquals(-g.x0, g.x1, 0f)
+        assertTrue(g.textureW >= 64 && g.textureH >= 32)
+    }
+
+    @Test
+    fun `the glow round the picture is bright at its edge and gone at the sides of the wall`() {
+        val g = ScreenGlow.PANORAMA
+        val red = EdgeColors(
+            FloatArray(FilmColorSampler.TOP_SEGMENTS * 3) { if (it % 3 == 0) 1f else 0f },
+            FloatArray(FilmColorSampler.SIDE_SEGMENTS * 3) { if (it % 3 == 0) 1f else 0f },
+            FloatArray(FilmColorSampler.SIDE_SEGMENTS * 3) { if (it % 3 == 0) 1f else 0f },
+            FloatArray(FilmColorSampler.TOP_SEGMENTS * 3) { if (it % 3 == 0) 1f else 0f },
+            floatArrayOf(1f, 0f, 0f),
+        )
+        val pixels = ScreenGlow.pixels(red, 1f, g)
+        fun r(col: Int, row: Int) = (pixels[row * g.textureW + col] shr 16) and 0xFF
+        // a row level with the picture's middle, just outside its right edge (x = 7.2 m) and at the wall's side (x = 8.05 m)
+        val row = ((g.z1 - g.nominal.centreZ) / (g.z1 - g.z0) * g.textureH).toInt()
+        val near = ((7.2f - g.x0) / (g.x1 - g.x0) * g.textureW).toInt()
+        val side = g.textureW - 1
+        assertTrue(r(near, row) > 30)
+        assertTrue(r(near, row) > r(side, row))
+    }
+}
+
+class GlowShapeTest {
+    private val picture = ScreenGlow.Picture(halfW = 7f, halfH = 2.9f, centreZ = 4f)
+    private val base = ScreenGlow.PANORAMA.copy(cornerRoundM = 0f)
+    private val round = ScreenGlow.PANORAMA.copy(cornerRoundM = 2.5f)
+
+    private fun dist(spec: ScreenGlow.Spec, x: Float, z: Float): Float {
+        val dx = maxOf(Math.abs(x) - picture.halfW, 0f)
+        val dz = maxOf(Math.abs(z - picture.centreZ) - picture.halfH, 0f)
+        return ScreenGlow.glowDistance(x, z, dx, dz, picture, spec)
+    }
+
+    @Test
+    fun `level with an edge the light spreads from the edge, rounded or not`() {
+        // beside the picture's middle, and above it
+        assertEquals(dist(base, 7.8f, 4f), dist(round, 7.8f, 4f), 1e-4f)
+        assertEquals(dist(base, 0f, 7.4f), dist(round, 0f, 7.4f), 1e-4f)
+        assertEquals(0.8f, dist(round, 7.8f, 4f), 1e-4f)
+    }
+
+    @Test
+    fun `toward the corners a rounded glow is further from the picture, so dimmer`() {
+        // diagonally off a corner: 0.8 m beyond both edges
+        val corner = dist(base, 7.8f, 7.7f)
+        val rounded = dist(round, 7.8f, 7.7f)
+        assertTrue("$rounded vs $corner", rounded > corner + 0.2f)
+    }
+
+    @Test
+    fun `inside the picture there is no distance`() {
+        assertEquals(0f, dist(round, 0f, 4f), 0f)
+        assertEquals(0f, dist(round, 5f, 5f), 0f)
+    }
+}
