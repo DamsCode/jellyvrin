@@ -65,11 +65,14 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
 
         /** The brightness step of the poster last painted on the side screens (-1: never, so paint them). */
         var panelStep = -1
+
+        /** Every live texture has been painted black once (see prime), so the room can be shown without a white flash. */
+        var primed = false
     }
 
     private val bound = HashMap<Entity, Bound>()
     private var lastUpdateSeconds = -1f
-    private var lastBindAttemptSeconds = -100f
+    private val bindAttempts = HashMap<Entity, Float>()
 
     // The last glow painted, to skip a repaint that would change nothing, and the mask it used
     @Volatile private var glowMask: ScreenGlow.Mask? = null
@@ -587,26 +590,29 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         material.setSortOrder(SortOrder.TRANSLUCENT)
     }
 
-    /** Forget the models: their materials are gone once the entities are destroyed. */
-    fun reset() {
+    private fun destroyTextures(room: Bound) {
+        room.channels.forEach { it.texture.destroy() }
+        room.glowTexture?.destroy()
+        room.floorTexture?.destroy()
+        room.ceilingFrontTexture?.destroy()
+        room.topTexture?.destroy()
+        room.sidePlusTexture?.destroy()
+        room.sideMinusTexture?.destroy()
+        room.seatRim?.destroy()
+        room.panelPlusTexture?.destroy()
+        room.panelMinusTexture?.destroy()
+        room.wallLeftTexture?.destroy()
+        room.wallRightTexture?.destroy()
+        room.ceilingTexture?.destroy()
+    }
+
+    /**
+     * Forget what the lights have done (history, what was painted) but keep the models that are bound: a new room is
+     * loading while the old one is still on show.
+     */
+    fun resetState() {
         shownEntity = null
         painter.clear()
-        bound.values.forEach { room ->
-            room.channels.forEach { it.texture.destroy() }
-            room.glowTexture?.destroy()
-            room.floorTexture?.destroy()
-            room.ceilingFrontTexture?.destroy()
-            room.topTexture?.destroy()
-            room.sidePlusTexture?.destroy()
-            room.sideMinusTexture?.destroy()
-            room.seatRim?.destroy()
-            room.panelPlusTexture?.destroy()
-            room.panelMinusTexture?.destroy()
-            room.wallLeftTexture?.destroy()
-            room.wallRightTexture?.destroy()
-            room.ceilingTexture?.destroy()
-        }
-        bound.clear()
         history.clear()
         historyLeft.clear()
         historyRight.clear()
@@ -621,10 +627,65 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         glowMask = null
     }
 
-    /** Find the lights in the model, or null while it is still loading (tried twice a second). */
+    /** Forget one model: its materials are gone once its entity is destroyed. */
+    fun forget(entity: Entity?) {
+        if (entity == null) return
+        bindAttempts.remove(entity)
+        bound.remove(entity)?.let { destroyTextures(it) }
+    }
+
+    /** Forget every model: their materials are gone once the entities are destroyed. */
+    fun reset() {
+        resetState()
+        bound.values.forEach { destroyTextures(it) }
+        bound.clear()
+        bindAttempts.clear()
+    }
+
+    /**
+     * Make the model of [entity] ready to be shown: find its lights as soon as it has loaded and paint every one of them
+     * black. Until then they are white (a light's own texture starts white), and a room shown before its lights are painted
+     * is a white room for as long as that takes. True once it is ready; false while it is still loading.
+     */
+    fun prime(entity: Entity?, timeSeconds: Float, spec: ScreenGlow.Spec): Boolean {
+        if (entity == null) return true
+        val room = bound[entity] ?: bind(entity, timeSeconds) ?: return false
+        if (room.primed) return true
+        fun black(material: SceneMaterial?, w: Int, h: Int, old: SceneTexture?): SceneTexture? =
+            if (material == null) old else paint(material, IntArray(w * h) { BLACK_PIXEL }, w, h, old)
+        room.glowTexture = black(room.glow, spec.textureW, spec.textureH, room.glowTexture)
+        spec.floor?.let { room.floorTexture = black(room.floor, it.textureW, it.textureH, room.floorTexture) }
+        spec.ceiling?.let { room.ceilingFrontTexture = black(room.ceilingFront, it.textureW, it.textureH, room.ceilingFrontTexture) }
+        spec.top?.let { room.topTexture = black(room.top, it.textureW, it.textureH, room.topTexture) }
+        spec.sides?.let {
+            room.sidePlusTexture = black(room.sidePlus, it.textureW, it.textureH, room.sidePlusTexture)
+            room.sideMinusTexture = black(room.sideMinus, it.textureW, it.textureH, room.sideMinusTexture)
+        }
+        spec.wave?.let {
+            room.wallLeftTexture = black(room.wallLeft, it.columns, it.wallRows, room.wallLeftTexture)
+            room.wallRightTexture = black(room.wallRight, it.columns, it.wallRows, room.wallRightTexture)
+            room.ceilingTexture = black(room.ceiling, it.columns, it.ceilingRows, room.ceilingTexture)
+        }
+        spec.panels?.let {
+            room.panelPlusTexture = black(room.panelPlus, it.textureW, it.textureH, room.panelPlusTexture)
+            room.panelMinusTexture = black(room.panelMinus, it.textureW, it.textureH, room.panelMinusTexture)
+            room.panelStep = 0
+        }
+        // The animated lights (neon, blades, indicators) at their own colour, not white
+        for (c in room.channels) {
+            val k = LightPatterns.brightness(c.spec.pattern, timeSeconds, c.spec.index)
+            c.texture.clear(c.spec.r * k, c.spec.g * k, c.spec.b * k, 1f)
+        }
+        room.primed = true
+        Log.i(TAG, "Room lights ready to be shown")
+        return true
+    }
+
+    /** Find the lights in the model, or null while it is still loading (tried ten times a second). */
     private fun bind(entity: Entity, now: Float): Bound? {
-        if (now - lastBindAttemptSeconds < 0.5f && now >= lastBindAttemptSeconds) return null
-        lastBindAttemptSeconds = now
+        val last = bindAttempts[entity]
+        if (last != null && now - last < BIND_RETRY_SECONDS && now >= last) return null
+        bindAttempts[entity] = now
         val future = sceneObjects()?.getSceneObject(entity) ?: return null
         if (!future.isDone) return null
         val mesh: SceneMesh = try {
@@ -749,6 +810,9 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         // At the top of a flash the wave carries this much more light
         const val PULSE_GAIN = 0.9f
         const val MIN_STEP_SECONDS = 1f / 30f
+        /** A model that is still loading is looked at again this often. */
+        const val BIND_RETRY_SECONDS = 0.1f
+        const val BLACK_PIXEL = 0xFF000000.toInt()
         const val GLOW_STEP_SECONDS = 0.033f   // the small surfaces: 30 times a second
         const val GLOW_WALL_STEP_SECONDS = 0.066f   // the wall glow is the big texture: about 15 times a second
         const val WAVE_STEP_SECONDS = 0.05f     // 20 times a second

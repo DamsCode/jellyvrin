@@ -114,6 +114,9 @@ class JellyVRinActivity : AppSystemActivity() {
     /** The poster shown on the side screens is fetched this many pixels wide (the screens show it much smaller). */
     private const val POSTER_MAX_WIDTH = 480
 
+    /** A new room is shown after this long even if it is not all ready, so that a model that fails to load does not leave the old room for ever. */
+    private const val REVEAL_TIMEOUT_MS = 15_000L
+
     /** The dark ground the server's logo is laid on (a logo is mostly transparent). */
     private const val SERVER_LOGO_GROUND = 0xFF08080E.toInt()
 
@@ -166,6 +169,11 @@ class JellyVRinActivity : AppSystemActivity() {
   private var wallEntities: List<Entity> = emptyList()
   private var armrestEntities: List<Entity> = emptyList()
   private var environmentModelEntity: Entity? = null
+
+  // A new room is shown only once it has loaded and its lights are painted; until then the room being left stays on show
+  private var revealPending = false
+  private var revealStartedMs = 0L
+  private var retiringModels: List<Entity> = emptyList()
   // Same room baked with the house lights down, shown instead while a film plays
   private var movieModelEntity: Entity? = null
   // Flying cars outside the window of rooms that have them: one list of boxes per car
@@ -1001,6 +1009,10 @@ class JellyVRinActivity : AppSystemActivity() {
     val shown = if (!houseLightsOn && movieModelEntity != null) movieModelEntity else environmentModelEntity
     val seconds = (android.os.SystemClock.elapsedRealtime() % 3_600_000L) / 1000f
     val spec = currentExperience()?.glow ?: ScreenGlow.NIGHT_CITY
+    if (revealPending) {
+      prepareReveal(seconds, spec)
+      return
+    }
     // The bass of what is being heard now: the meter sees the sound a few hundred milliseconds before it is played
     val bass = if (filmActive) exoPlayerSource.bassMeter.levelAt(exoPlayerSource.positionMs + SOUND_LIGHT_LEAD_MS) else 0f
     if (filmActive) {
@@ -1049,11 +1061,39 @@ class JellyVRinActivity : AppSystemActivity() {
     }
   }
 
+
+  /** Destroy the models of the room that was left: the new one is ready to be shown, or does not need them. */
+  private fun finishRetiring() {
+    retiringModels.forEach {
+      roomLights.forget(it)
+      it.destroy()
+    }
+    retiringModels = emptyList()
+  }
+
+  /**
+   * While a new room loads: ask each of its models to get its lights found and painted black as soon as it has loaded, and
+   * show the room only then, replacing the old one in one step. Shown earlier it would be a white room, its lights being
+   * white until they are painted.
+   */
+  private fun prepareReveal(seconds: Float, spec: ScreenGlow.Spec) {
+    val dark = roomLights.prime(movieModelEntity, seconds, spec)
+    val lit = roomLights.prime(environmentModelEntity, seconds, spec)
+    val waited = android.os.SystemClock.elapsedRealtime() - revealStartedMs
+    if (!(dark && lit) && waited < REVEAL_TIMEOUT_MS) return
+    finishRetiring()
+    environmentModelEntity?.setComponent(Visible(movieModelEntity == null || houseLightsOn))
+    movieModelEntity?.setComponent(Visible(!houseLightsOn))
+    revealPending = false
+    Log.i(TAG, "Room shown ${waited} ms after it was asked for" + if (dark && lit) "" else " (not all of it was ready)")
+  }
   /** House lights: swap the lit room for its dimmed twin while a film plays. */
   private fun setHouseLights(on: Boolean) {
     val movie = movieModelEntity ?: return // this room has no dimmed version
     houseLightsOn = on
     roomLights.houseLightsUp = on
+    // Which version shows is settled when the room is shown
+    if (revealPending) return
     environmentModelEntity?.setComponent(Visible(on))
     movie.setComponent(Visible(!on))
   }
@@ -1251,12 +1291,14 @@ class JellyVRinActivity : AppSystemActivity() {
     wallEntities = emptyList()
     armrestEntities.forEach { it.destroy() }
     armrestEntities = emptyList()
-    environmentModelEntity?.destroy()
+    // The room being left stays on show until the new one has loaded and its lights are painted. Destroyed at once, it would
+    // leave an empty dark hall for the seconds a model takes to load, and then a white one while the new lights are unpainted.
+    finishRetiring()
+    retiringModels = listOfNotNull(environmentModelEntity, movieModelEntity)
     environmentModelEntity = null
-    roomLights.reset()
-    destroyTraffic()
-    movieModelEntity?.destroy()
     movieModelEntity = null
+    roomLights.resetState()
+    destroyTraffic()
 
     val envPos = TheaterLayout.environmentPosition(a)
     val screen = theaterState.value.screen
@@ -1284,6 +1326,7 @@ class JellyVRinActivity : AppSystemActivity() {
               defaultShaderOverride = SceneMaterial.UNLIT_SHADER,
           ),
           Transform(Pose(glbPose.t, glbPose.q)),
+          Visible(false),   // shown once it has loaded and its lights are painted (see prepareReveal)
       ))
       // Both versions stay loaded so that dimming is an instant swap, with no reload
       val movieAsset = experience?.movieEnvironmentAsset
@@ -1295,12 +1338,13 @@ class JellyVRinActivity : AppSystemActivity() {
                 defaultShaderOverride = SceneMaterial.UNLIT_SHADER,
             ),
             Transform(Pose(glbPose.t, glbPose.q)),
-            Visible(filmActive),
+            Visible(false),
         ))
-        environmentModelEntity?.setComponent(Visible(!filmActive))
         houseLightsOn = !filmActive
         roomLights.houseLightsUp = !filmActive
       }
+      revealPending = true
+      revealStartedMs = android.os.SystemClock.elapsedRealtime()
       if (experience?.flyingTraffic == true) spawnTraffic()
       Log.i(TAG, "GLB environment loaded: $asset pos=${glbPose.t} rot=${glbPose.q}")
       Log.i(TAG, "  Anchor pos=${a.position} fwd=${a.forward}")
@@ -1309,6 +1353,8 @@ class JellyVRinActivity : AppSystemActivity() {
     } else {
       // Procedural box environment — flat-colored walls, floor, and ceiling
       spawnProceduralEnvironment(a, envPos, screen, room)
+      revealPending = false
+      finishRetiring()
     }
 
     // Armrests: only for procedural environments (GLB model has its own)
