@@ -179,22 +179,22 @@ object ScreenGlow {
     /**
      * scripts/build_panorama.py: GLOW_* and FLOOR_GLOW_*; the screen of "Panorama" is the Multiplex's. Its wall glow
      * (the light that spills out round the picture, behind the black bezel) fills the wall between the pilasters, which
-     * stand 0.4 m out of the side walls: x = +-8.05 m. There is none on the ceiling in front of the screen. The walls and ceiling take the screen's colour as a wave, the stage
+     * stand 0.4 m out of the side walls: x = +-8.09 m, 1 cm from their face. There is none on the ceiling in front of the screen. The walls and ceiling take the screen's colour as a wave, the stage
      * reflects it, and the screens along the side walls show the film's poster.
      */
     val PANORAMA = Spec(
-        x0 = -8.05f, x1 = 8.05f, z0 = 0.1f, z1 = 9.95f,
+        x0 = -8.09f, x1 = 8.09f, z0 = 0.1f, z1 = 9.95f,
         reachM = 1.8f, holeInPicture = false, textureW = 256, textureH = 128,
         nominal = MULTIPLEX.nominal,
         // No light on the ceiling in front of the screen: a first version had it and did not please
         // A long soft tail in the shape of an oval: a first version with a crisp band round the picture, ending sharply
         // at the pilasters, read as a lit rectangle
-        strength = 0.85f, falloffPower = 1f, edgeFadeM = 1.0f, cornerRoundM = 2.5f,
+        strength = 0.85f, falloffPower = 1f, edgeFadeM = 0.15f, cornerRoundM = 2.5f,
         // No wall light under the screen: only the stage's reflection of the picture
         glowBottomFadeM = 0.5f,
         // The light carries on over the front of each side wall, between the screen and the first window: the colour of the
         // picture's edge on that side, dying off with the distance from the screen wall
-        sides = SidePanel(y0 = 0.03f, y1 = 2.0f, z0 = 0f, z1 = 9.7f, textureW = 64, textureH = 128, reachM = 1.0f, strength = 0.6f),
+        sides = SidePanel(y0 = 1.655f, y1 = 3.83f, z0 = 0f, z1 = 9.7f, textureW = 64, textureH = 128, reachM = 1.0f, strength = 0.6f),
         contrast = 1.15f, whiteRemoval = 0.15f, saturation = 1.3f, edgeBlur = 6.7f,
         panels = PanelWall.PANORAMA,
         // The walls and ceiling take the screen's colour, and the stage reflects it

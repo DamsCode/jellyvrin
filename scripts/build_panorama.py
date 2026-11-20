@@ -52,10 +52,18 @@ BLOCK_HALF = SEAT_PITCH_X * SEATS_PER_ROW / 2           # half the width of the 
 
 # PanelWall.PANORAMA
 PANELS = 7
-PANEL_FIRST_Y, PANEL_PITCH, PANEL_W = 3.2, 3.4, 2.3
+# The first screen starts after the curved screen wall has met the side walls (it reaches them 1.8 m out: see sag())
+PANEL_FIRST_Y, PANEL_PITCH, PANEL_W = 5.0, 3.4, 2.3
 PANEL_Z0, PANEL_Z1 = 2.2, 7.2
 PANEL_X = HALF_W - 0.1           # the screens' surface; the pillars stand in front of it
 PILLAR_D = 0.4                   # how far the pillars stand out of the wall
+
+# The screen wall is the Multiplex's cylinder (radius 21 m, concave toward the audience; the app's curved screen is the same one):
+# it follows the curve all the way to the side walls, which therefore start where it meets them
+sag = bt.sag
+WALL_Y = sag(HALF_W)                      # where the curved wall meets the side walls
+PILLAR_Y = sag(HALF_W - PILLAR_D)         # ... and the pilasters (0.4 m in from the wall)
+DOOR_DY = 1.65                            # the exit door of each side wall moves back by this, to the first stretch's middle
 SCREEN_HALF_W, SCREEN_Z0, SCREEN_Z1 = 7.0, 1.0, 6.86
 
 log = bt.log
@@ -229,9 +237,10 @@ def build_floor():
             g.box((xa + 0.28, y0 + 0.02, h1), (xb - 0.28, y1 - 0.02, h1 + 0.008), "runner", faces="Z")
             g.box((xa + 0.05, y0 - 0.012, h1 - 0.055), (xb - 0.05, y0, h1 - 0.02), "led_step", faces="y")
     # Stage under the screen: lacquered, with a lit lip and a steel nosing
-    g.box((-HALF_W, 0.0, 0.0), (HALF_W, 1.25, 0.6), "wood_floor", faces="YZ")
-    g.box((-HALF_W, 1.25, 0.45), (HALF_W, 1.262, 0.54), "rim_led", faces="Y")
-    g.box((-HALF_W, 1.25, 0.54), (HALF_W, 1.29, 0.6), "steel", faces="YZ")
+    # (a crescent, 1.25 m deep all along the curved wall)
+    g.curved_box(-HALF_W, HALF_W, 0.0, 0.6, 0.0, 1.25, "wood_floor", faces="YZ")
+    g.curved_box(-HALF_W, HALF_W, 0.45, 0.54, 1.25, 1.262, "rim_led", faces="Y")
+    g.curved_box(-HALF_W, HALF_W, 0.54, 0.6, 1.25, 1.29, "steel", faces="YZ")
     # Rear wall's low partition behind the last row, capped with steel
     g.box((-6.7, bt.TOP_Y + 0.02, bt.TOP_H), (6.7, bt.TOP_Y + 0.14, bt.TOP_H + 0.9), "wood", faces="xXyYZ")
     g.box((-6.72, bt.TOP_Y, bt.TOP_H + 0.9), (6.72, bt.TOP_Y + 0.16, bt.TOP_H + 0.94), "steel")
@@ -242,22 +251,14 @@ def build_floor():
 
 def build_walls():
     g = Geo("Panorama_Walls")
-    # The screen wall: black masking, a bezel, and a thin steel line around the picture
-    g.poly([(-HALF_W, 0, 0), (HALF_W, 0, 0), (HALF_W, 0, CEIL), (-HALF_W, 0, CEIL)], "front_wall", (0, 1, 0))
-    fx0, fx1, fz0, fz1, t = -7.35, 7.35, 0.85, 7.2, 0.30
-    g.box((fx0, 0.0, fz0), (fx1, 0.14, fz0 + t), "black", faces="YZ")
-    g.box((fx0, 0.0, fz1 - t), (fx1, 0.14, fz1), "black", faces="YzZ")
-    g.box((fx0, 0.0, fz0), (fx0 + t, 0.14, fz1), "black", faces="YxXZ")
-    g.box((fx1 - t, 0.0, fz0), (fx1, 0.14, fz1), "black", faces="YxXZ")
-    for (a, b, c, d) in ((fx0, 0.14, fz0, fx1), (fx0, 0.14, fz1 - 0.02, fx1)):
-        g.box((a, b, c), (d, b + 0.012, c + 0.02), "steel", faces="YZz")
-    g.box((fx0, 0.14, fz0), (fx0 + 0.02, 0.152, fz1), "steel", faces="YxX")
-    g.box((fx1 - 0.02, 0.14, fz0), (fx1, 0.152, fz1), "steel", faces="YxX")
-    # Acoustic ribs over the screen
-    n = 28
-    for i in range(n):
-        xc = -HALF_W + 0.3 + (i + 0.5) * (2 * HALF_W - 0.6) / n
-        g.box((xc - 0.055, 0.0, fz1 + 0.15), (xc + 0.055, 0.07, CEIL - 0.3), "wood", faces="xXYzZ")
+    # The screen wall: a plain curved wall that the picture sits on, with no frame round it
+    g.curved_wall(-HALF_W, HALF_W, 0.0, CEIL, 0.0, "front_wall")
+    # Fins over the screen: slim ebony slats standing 3 to 13 cm out of the wall, evenly spaced between the pilasters, with the
+    # wall's glow (Glow_Screen, 2 cm off the wall) shining between them
+    n_fins = 44
+    for i in range(n_fins):
+        xc = -8.0 + (i + 0.5) * 16.0 / n_fins
+        g.box((xc - 0.05, sag(xc) + 0.03, FIN_Z0), (xc + 0.05, sag(xc) + 0.13, FIN_Z1), "wood", faces="xXYzZ")
     # The back wall: fabric, wooden slats, the projection booth, two doors
     g.poly([(-HALF_W, DEPTH, 0), (HALF_W, DEPTH, 0), (HALF_W, DEPTH, CEIL), (-HALF_W, DEPTH, CEIL)], "wall_fabric", (0, -1, 0))
     n = 34
@@ -284,8 +285,8 @@ def side_wall(g, s):
     roomf = "x" if s > 0 else "X"
     x_out, x_in = s * HALF_W, s * (HALF_W - PILLAR_D)
     lo, hi = min(x_out, x_in), max(x_out, x_in)
-    g.poly([(x_out, 0, 0), (x_out, DEPTH, 0), (x_out, DEPTH, CEIL), (x_out, 0, CEIL)], "wall_fabric", (room, 0, 0))
-    edges = [0.0]
+    g.poly([(x_out, WALL_Y, 0), (x_out, DEPTH, 0), (x_out, DEPTH, CEIL), (x_out, WALL_Y, CEIL)], "wall_fabric", (room, 0, 0))
+    edges = [PILLAR_Y]
     for k in range(PANELS):
         a, b = panel_span(k)
         g.box((lo, edges[-1], 0.0), (hi, a, CEIL), "pilaster", faces=roomf + "yY")
@@ -311,7 +312,7 @@ def side_wall(g, s):
         g.box((xa, a + 0.04, PANEL_Z0 - 0.35), (xb, b - 0.04, PANEL_Z0 - 0.31), "steel", faces=roomf + "yYzZ")
     g.box((lo, edges[-1], 0.0), (hi, DEPTH, CEIL), "pilaster", faces=roomf + "yY")
     # Surround speakers high on every pillar: bevelled cabinet, perforated grille, woofer and tweeter
-    stretches = [(0.0 if k == 0 else panel_span(k - 1)[1], panel_span(k)[0]) for k in range(PANELS)]
+    stretches = [(PILLAR_Y if k == 0 else panel_span(k - 1)[1], panel_span(k)[0]) for k in range(PANELS)]
     stretches.append((panel_span(PANELS - 1)[1], DEPTH))
     for (ya, yb) in stretches:
         if yb - ya < 0.9:
@@ -330,15 +331,15 @@ def side_wall(g, s):
         disc(g, (fx, yc, 7.8), 0.07, s, "speaker", seg=14)
     # Exit door at the front of each side wall, with its sign
     xa, xb = sorted((x_in, x_in + room * 0.03))
-    g.box((xa, 0.30, 0.0), (xb, 1.80, 2.2), "steel", faces=roomf + "yYz")
+    g.box((xa, 0.30 + DOOR_DY, 0.0), (xb, 1.80 + DOOR_DY, 2.2), "steel", faces=roomf + "yYz")
     xa, xb = sorted((x_in + room * 0.03, x_in + room * 0.04))
-    g.box((xa, 0.38, 0.0), (xb, 1.72, 2.12), "door_metal", faces=roomf)
+    g.box((xa, 0.38 + DOOR_DY, 0.0), (xb, 1.72 + DOOR_DY, 2.12), "door_metal", faces=roomf)
     xa, xb = sorted((x_in + room * 0.04, x_in + room * 0.07))
-    g.box((xa, 1.52, 0.95), (xb, 1.64, 1.20), "steel", faces=roomf + "yYzZ")        # a push handle
+    g.box((xa, 1.52 + DOOR_DY, 0.95), (xb, 1.64 + DOOR_DY, 1.20), "steel", faces=roomf + "yYzZ")        # a push handle
     xa, xb = sorted((x_in, x_in + room * 0.02))
-    g.box((xa, 0.65, 2.28), (xb, 1.45, 2.52), "exit_white", faces=roomf)
+    g.box((xa, 0.65 + DOOR_DY, 2.28), (xb, 1.45 + DOOR_DY, 2.52), "exit_white", faces=roomf)
     xa, xb = sorted((x_in + room * 0.02, x_in + room * 0.03))
-    g.box((xa, 0.71, 2.32), (xb, 1.39, 2.48), "exit_green", faces=roomf)
+    g.box((xa, 0.71 + DOOR_DY, 2.32), (xb, 1.39 + DOOR_DY, 2.48), "exit_green", faces=roomf)
 
 
 # ── Ceiling group ──────────────────────────────────────────────────
@@ -409,19 +410,27 @@ def build_panels(side):
 
 # The colour that washes the walls and ceiling, and the stage's reflection (LightWave.PANORAMA and
 # ScreenGlow.PANORAMA.floor must agree). Same names as the Multiplex's: the app finds them and paints them.
-WAVE_Y0, WAVE_Y1 = 2.0, DEPTH
+# The waves start where the front of the side walls ends (the strip lit by the picture's side edge, below), just before the first window
+WAVE_Y0, WAVE_Y1 = PANEL_FIRST_Y - PANEL_W / 2 - 0.02, DEPTH
 WAVE_WALL_X = HALF_W - PILLAR_D - 0.05      # in front of the pillars
 FLOOR_GLOW_X0, FLOOR_GLOW_X1, FLOOR_GLOW_Y0, FLOOR_GLOW_Y1, FLOOR_GLOW_Z = -7.4, 7.4, 0.05, 1.25, 0.605
 # The wall behind the screen, painted by the app with the film's colours spilling out round the picture (ScreenGlow.PANORAMA
-# must agree). It lies just against the wall, behind the black bezel (which reaches 0.14 m out) and in front of the ribs
-# above the screen (0.07 m out), between the pilasters (they stand 0.4 m out of the wall at +-8.1 m); it is drawn
+# must agree). It lies 2 cm off the wall, behind the fins over the screen (which stand 3 to 13 cm out): it shines between them;
+# between the pilasters (they stand 0.4 m out of the wall at +-8.1 m); it is drawn
 # additively, so where it is black it adds nothing.
-GLOW_X0, GLOW_X1, GLOW_Z0, GLOW_Z1, GLOW_Y = -8.05, 8.05, 0.1, 9.95, 0.09
+GLOW_X0, GLOW_X1, GLOW_Z0, GLOW_Z1, GLOW_Y = -8.09, 8.09, 0.1, 9.95, 0.02
+FIN_Z0, FIN_Z1 = 7.3, CEIL - 0.2      # the fins over the screen run from a little above the picture to just under the ceiling
 # The front of each side wall, between the screen and the first window (the pilaster stands 0.4 m out of the wall, the
 # speaker 0.28 m out of the pilaster, the door handle 0.07 m): a panel a hand's breadth in front of the pilaster, which the
 # light of the picture's side edge falls on (ScreenGlow.PANORAMA.sides)
-SIDE_GLOW_Y0, SIDE_GLOW_Y1, SIDE_GLOW_Z0, SIDE_GLOW_Z1 = 0.03, 2.0, 0.0, 9.7
+SIDE_GLOW_Y0, SIDE_GLOW_Y1, SIDE_GLOW_Z0, SIDE_GLOW_Z1 = PILLAR_Y + 0.03, PANEL_FIRST_Y - PANEL_W / 2 - 0.02, 0.0, 9.7
 
+def curved_live(name, x0, x1, rows):
+    """A live panel that follows the curved screen wall (see bt._curved_strip), with the material the app finds by name."""
+    obj = bt._curved_strip(name, x0, x1, rows, name)
+    obj.data.materials.clear()
+    obj.data.materials.append(REG[name])
+    return obj
 
 def build_light_panels():
     """Glow_WallL, Glow_WallR (u: front to back, v: up), Glow_Ceiling (u: front to back) and Glow_Floor."""
@@ -436,18 +445,12 @@ def build_light_panels():
     xw, z = HALF_W - 0.05, CEIL - 0.46        # just under the beams
     g.quad([(-xw, WAVE_Y0, z), (xw, WAVE_Y0, z), (xw, WAVE_Y1, z), (-xw, WAVE_Y1, z)], [(0, 0), (0, 1), (1, 1), (1, 0)])
     objs.append(g.build())
-    g = Soup("Glow_Floor")
+    # The stage's reflection and the wall behind the screen follow the curved wall: u across, v 0 at the near edge, 1 at the
+    # far edge (row 0 of the picture) for the stage, and 0 at the bottom, 1 at the top for the wall
     z = FLOOR_GLOW_Z
-    # u across, v: 0 against the screen wall, 1 at the far edge (row 0 of the picture)
-    g.quad([(FLOOR_GLOW_X0, FLOOR_GLOW_Y0, z), (FLOOR_GLOW_X1, FLOOR_GLOW_Y0, z),
-            (FLOOR_GLOW_X1, FLOOR_GLOW_Y1, z), (FLOOR_GLOW_X0, FLOOR_GLOW_Y1, z)], [(0, 0), (1, 0), (1, 1), (0, 1)])
-    objs.append(g.build())
-    g = Soup("Glow_Screen")
-    y = GLOW_Y
-    # u across (left to right of the model's x), v up: 0 at the bottom (GLOW_Z0), 1 at the top (GLOW_Z1)
-    g.quad([(GLOW_X0, y, GLOW_Z0), (GLOW_X1, y, GLOW_Z0), (GLOW_X1, y, GLOW_Z1), (GLOW_X0, y, GLOW_Z1)],
-           [(0, 0), (1, 0), (1, 1), (0, 1)])
-    objs.append(g.build())
+    objs.append(curved_live("Glow_Floor", FLOOR_GLOW_X0, FLOOR_GLOW_X1,
+                            [(FLOOR_GLOW_Y0, z, 0.0), (FLOOR_GLOW_Y1, z, 1.0)]))
+    objs.append(curved_live("Glow_Screen", GLOW_X0, GLOW_X1, [(GLOW_Y, GLOW_Z0, 0.0), (GLOW_Y, GLOW_Z1, 1.0)]))
     # The front of each side wall: u from the screen wall toward the audience, v up (as the side screens' strips)
     for name, s in (("Glow_SideP", 1), ("Glow_SideM", -1)):
         g = Soup(name)
@@ -473,6 +476,19 @@ def build_seat_rims(mats):
 
 
 # ── Lights for the bake ────────────────────────────────────────────
+
+SCREEN_LIGHT_SEGMENTS = 7
+
+
+def add_screen_light(add, energy, colour):
+    """The picture's light spilling into the room: a few lights side by side along the curved screen, each 0.3 m in front of the
+    wall where it stands (one flat light behind the curve would be shaded by the wall at the picture's edges)."""
+    width = 2 * SCREEN_HALF_W / SCREEN_LIGHT_SEGMENTS
+    for i in range(SCREEN_LIGHT_SEGMENTS):
+        x = -SCREEN_HALF_W + width * (i + 0.5)
+        add(f"Screen{i}", "AREA", (x, sag(x) + 0.3, (SCREEN_Z0 + SCREEN_Z1) / 2), (0, 1, 0), energy / SCREEN_LIGHT_SEGMENTS,
+            colour, shape="RECTANGLE", size=width, size_y=SCREEN_Z1 - SCREEN_Z0)
+
 
 def build_lit_lights():
     """The house lights: warm downlights, and coloured washes that rake the walls (magenta on the left, cyan on the right,
@@ -506,8 +522,7 @@ def build_lit_lights():
         add(f"Wash_Front_{int(x)}", "AREA", (x, 2.4, 9.3), (0, -1.0, -0.40), 200.0, violet, shape="RECTANGLE", size=3.0, size_y=0.4)
     # A faint fill so that nothing bakes black, and the glow of the (menu on the) screen
     add("HouseFill", "AREA", (0, 15.0, CEIL - 0.5), (0, 0, -1), 160.0, (0.9, 0.92, 1.0), shape="RECTANGLE", size=14.0, size_y=26.0)
-    add("Screen", "AREA", (0, 0.3, (SCREEN_Z0 + SCREEN_Z1) / 2), (0, 1, 0), 120.0, (0.85, 0.9, 1.0), shape="RECTANGLE",
-        size=2 * SCREEN_HALF_W, size_y=SCREEN_Z1 - SCREEN_Z0)
+    add_screen_light(add, 120.0, (0.85, 0.9, 1.0))
 
 
 def build_lights():
@@ -517,8 +532,7 @@ def build_lights():
     add = bt._add_light
     cool = (0.80, 0.88, 1.0)
     # The picture's own light spilling into the room
-    add("Screen", "AREA", (0, 0.3, (SCREEN_Z0 + SCREEN_Z1) / 2), (0, 1, 0), 210.0 * LEVEL, cool, shape="RECTANGLE",
-        size=2 * SCREEN_HALF_W, size_y=SCREEN_Z1 - SCREEN_Z0)
+    add_screen_light(add, 210.0 * LEVEL, cool)
     # The side screens
     for s in (-1, 1):
         for k in range(PANELS):
@@ -584,19 +598,20 @@ def verify(out_dir):
     bpy.ops.import_scene.gltf(filepath=bt.GLB_OUTPUT)
     scene = bpy.context.scene
     log("objects in the GLB: " + ", ".join(sorted(o.name for o in bpy.data.objects if o.type == "MESH")))
-    screen = bpy.data.meshes.new("VerifyScreen")
-    screen.from_pydata([(-6.9, 0.3, 1.15), (6.9, 0.3, 1.15), (6.9, 0.3, 7.0), (-6.9, 0.3, 7.0)], [], [(0, 1, 2, 3)])
-    scene.collection.objects.link(bpy.data.objects.new("VerifyScreen", screen))
-    mat = bpy.data.materials.new("VerifyScreen")
-    mat.diffuse_color = (0.05, 0.4, 0.8, 1.0)
-    screen.materials.append(mat)
+    bt.add_preview_screen()        # the picture, curved like the app's screen
     for o in bpy.data.objects:
         if o.type == "MESH" and o.name.startswith("Panel_"):
             pm = bpy.data.materials.new("Tint_" + o.name)
             pm.diffuse_color = (0.04, 0.3, 0.6, 1.0)
             o.data.materials.clear()
             o.data.materials.append(pm)
-        if o.type == "MESH" and o.name.startswith("Glow_"):
+        if o.type == "MESH" and o.name == "Glow_Screen":
+            # drawn by the app; here it stands in with a warm colour, to see the fins against the light that shines between them
+            gm = bpy.data.materials.new("TintGlow")
+            gm.diffuse_color = (0.55, 0.30, 0.16, 1.0)
+            o.data.materials.clear()
+            o.data.materials.append(gm)
+        elif o.type == "MESH" and o.name.startswith("Glow_"):
             o.hide_render = True        # drawn by the app, and white until it paints them
     cam = bpy.data.cameras.new("Cam")
     cam.lens = 18

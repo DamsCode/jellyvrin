@@ -107,7 +107,7 @@ object LightWave {
      * walls and the ceiling take the screen's colour, strongest near it, and a little later the further back.
      */
     val PANORAMA = Spec(
-        y0 = 2.0f, y1 = 30.0f, speedMps = 30f, reachM = 20f, strength = 0.55f, fadeInM = 0f,
+        y0 = 3.83f, y1 = 30.0f, speedMps = 30f, reachM = 20f, strength = 0.55f, fadeInM = 0f,
         softness = 0.1f, steady = 1.0f, frontGain = 0.6f, frontWindowS = 0.3f,
     )
 
