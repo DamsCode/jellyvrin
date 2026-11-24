@@ -164,6 +164,22 @@ private fun RoundSkip(label: String, onClick: () -> Unit) {
     }
 }
 
+/** A round button that skips to the previous or the next video; dimmed and dead when there is none to go to. */
+@Composable
+private fun RoundEpisodeSkip(next: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(54.dp)
+            .clip(CircleShape)
+            .background(if (enabled) Color(0xCC151A3C) else Color(0x990E1128))
+            .border(1.dp, if (enabled) Neon.Cyan.copy(alpha = 0.4f) else Neon.CardLine, CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        EpisodeSkipIcon(next = next, tint = if (enabled) Neon.Text else Neon.Text.copy(alpha = 0.25f), modifier = Modifier.size(26.dp))
+    }
+}
+
 /** The button that opens a track menu: what it is, what it is set to, and a caret. */
 @Composable
 private fun TrackChip(kind: String, value: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -350,6 +366,11 @@ fun PlayerControlsPanel(
     onPlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSkip: (seconds: Long) -> Unit,
+    /** The video before and after this one (an episode's neighbours), and the way to play each; none for a film. */
+    hasPrevious: Boolean = false,
+    hasNext: Boolean = false,
+    onPrevious: () -> Unit = {},
+    onNext: () -> Unit = {},
     onSelectAudioTrack: (ordinal: Int) -> Unit,
     onSelectSubtitleTrack: (ordinal: Int?) -> Unit,
     onStop: () -> Unit,
@@ -488,6 +509,10 @@ fun PlayerControlsPanel(
 
         // Transport: skip back, play or pause, skip forward, and the way out
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            RoundEpisodeSkip(next = false, enabled = hasPrevious, onClick = {
+                onInteraction()
+                onPrevious()
+            })
             RoundSkip("−10", onClick = { onSkip(-10) })
             Box(
                 modifier = Modifier
@@ -500,6 +525,10 @@ fun PlayerControlsPanel(
                 PlayPauseIcon(playing = state.playing, tint = Neon.Ink, modifier = Modifier.size(34.dp))
             }
             RoundSkip("+30", onClick = { onSkip(30) })
+            RoundEpisodeSkip(next = true, enabled = hasNext, onClick = {
+                onInteraction()
+                onNext()
+            })
             Spacer(modifier = Modifier.weight(1f))
             // For a minute after the app has resumed the film by itself, a way to start it over
             if (resumedFromMs > 0 && state.positionMs < resumedFromMs + 60_000L) {

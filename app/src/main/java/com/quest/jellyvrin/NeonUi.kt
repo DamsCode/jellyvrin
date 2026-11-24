@@ -309,6 +309,33 @@ fun PlayPauseIcon(playing: Boolean, tint: Color, modifier: Modifier = Modifier) 
     }
 }
 
+/** The icon of a skip to the previous or the next video: a bar and a triangle pointing toward where it goes. */
+@Composable
+fun EpisodeSkipIcon(next: Boolean, tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val bar = w * 0.14f
+        val top = h * 0.2f
+        val bottom = h * 0.8f
+        val path = Path().apply {
+            if (next) {
+                moveTo(w * 0.18f, top)
+                lineTo(w * 0.18f, bottom)
+                lineTo(w * 0.70f, h * 0.5f)
+            } else {
+                moveTo(w * 0.82f, top)
+                lineTo(w * 0.82f, bottom)
+                lineTo(w * 0.30f, h * 0.5f)
+            }
+            close()
+        }
+        drawPath(path, tint)
+        val barLeft = if (next) w * 0.76f else w * 0.10f
+        drawRoundRect(tint, Offset(barLeft, top), androidx.compose.ui.geometry.Size(bar, bottom - top), CornerRadius(bar * 0.3f))
+    }
+}
+
 /** Fraction of the bar [x] falls on, kept to 0..1. */
 fun seekFraction(x: Float, width: Float): Float = if (width <= 0f) 0f else (x / width).coerceIn(0f, 1f)
 

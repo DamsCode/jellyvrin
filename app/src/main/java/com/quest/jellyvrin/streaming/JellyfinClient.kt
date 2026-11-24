@@ -18,6 +18,7 @@ import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.api.client.extensions.playStateApi
 import org.jellyfin.sdk.api.client.extensions.quickConnectApi
 import org.jellyfin.sdk.api.client.extensions.systemApi
+import org.jellyfin.sdk.api.client.extensions.tvShowsApi
 import org.jellyfin.sdk.api.client.extensions.userApi
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.api.client.extensions.userViewsApi
@@ -371,6 +372,26 @@ class JellyfinClient(private val context: Context) {
             }
         }
         return posterUrl(base, posterId, accessToken, maxWidth)
+    }
+
+    /**
+     * The episodes before and after [itemId] in its series, across seasons: the server returns the episode with those next to
+     * it. None for a film, for anything that is not an episode, or when the server cannot be asked.
+     */
+    suspend fun neighboursOf(itemId: UUID): Neighbours {
+        val client = api ?: return Neighbours.NONE
+        return try {
+            withContext(Dispatchers.IO) {
+                val dto = client.userLibraryApi.getItem(itemId, userId).content
+                val seriesId = dto.seriesId
+                if (dto.type != BaseItemKind.EPISODE || seriesId == null) return@withContext Neighbours.NONE
+                val episodes = client.tvShowsApi.getEpisodes(seriesId = seriesId, userId = userId, adjacentTo = itemId).content.items
+                neighboursIn(episodes.map { it.id }, itemId)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not look up the neighbours of $itemId: ${e.message}")
+            Neighbours.NONE
+        }
     }
 
     /** Construct a poster image URL for an item. */
@@ -785,3 +806,17 @@ fun serverLogoUrls(baseUrl: String): List<String> = listOf(
     "$baseUrl/web/touchicon512.png",
     "$baseUrl/web/touchicon.png",
 )
+
+/** The videos before and after another in its series; null at either end of it, and for anything that is not an episode. */
+data class Neighbours(val previous: UUID?, val next: UUID?) {
+    companion object {
+        val NONE = Neighbours(null, null)
+    }
+}
+
+/** The neighbours of [current] among [ids], the episodes of its series in order (they may be only the ones next to it). */
+fun neighboursIn(ids: List<UUID>, current: UUID): Neighbours {
+    val at = ids.indexOf(current)
+    if (at < 0) return Neighbours.NONE
+    return Neighbours(previous = ids.getOrNull(at - 1), next = ids.getOrNull(at + 1))
+}

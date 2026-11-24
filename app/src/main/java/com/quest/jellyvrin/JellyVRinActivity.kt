@@ -154,6 +154,9 @@ class JellyVRinActivity : AppSystemActivity() {
   // Where the film was picked up from when the app resumed it by itself, 0 otherwise
   private val nowPlayingResumedFromMs = mutableStateOf(0L)
 
+  /** The videos before and after the one playing, for the player's skip buttons (none for a film). */
+  private val nowPlayingNeighbours = mutableStateOf(com.quest.jellyvrin.streaming.Neighbours.NONE)
+
   // Subtitle of the film in progress, drawn on a strip over the bottom of the screen
   private val subtitleText = mutableStateOf("")
   private val subtitlePicture = mutableStateOf<android.graphics.Bitmap?>(null)
@@ -636,12 +639,32 @@ class JellyVRinActivity : AppSystemActivity() {
       nowPlayingDetails.value = request.details
       nowPlayingArtwork.value = jellyfinClient.getArtworkUrls(request.item.id)
       nowPlayingResumedFromMs.value = if (request.resumedAutomatically) request.startPositionMs else 0L
+      nowPlayingNeighbours.value = com.quest.jellyvrin.streaming.Neighbours.NONE
+      activityScope.launch {
+        val neighbours = jellyfinClient.neighboursOf(request.item.id)
+        if (nowPlayingItemId == request.item.id) nowPlayingNeighbours.value = neighbours
+      }
       filmActive = true
       setHouseLights(on = false)
       if (currentExperience()?.glow != null) filmWatcher.start()
       roomLights.clearPoster()   // the server's logo makes way for the film's poster
       showFilmPoster(request.item.id)
       showPlayerControls()
+    }
+  }
+
+
+  /** Play another video of the series (the one before or after this one) from its start, in place of the one playing. */
+  private fun playNeighbour(id: java.util.UUID?) {
+    if (id == null) return
+    activityScope.launch {
+      val target = jellyfinClient.resolvePlayback(id, null) ?: return@launch
+      if (!target.isVideo) return@launch
+      Log.i(TAG, "Skipping to '${target.item.name}'")
+      startPlayback(
+          WebPlayRequest(target.item, 0L, target.audioOrdinal, target.subtitleOrdinal,
+              target.externalSubtitles, target.details),
+      )
     }
   }
 
@@ -1739,6 +1762,10 @@ class JellyVRinActivity : AppSystemActivity() {
                         exoPlayerSource.seekTo(positionMs)
                         keepPlayerControls()
                       },
+                      hasPrevious = nowPlayingNeighbours.value.previous != null,
+                      hasNext = nowPlayingNeighbours.value.next != null,
+                      onPrevious = { playNeighbour(nowPlayingNeighbours.value.previous) },
+                      onNext = { playNeighbour(nowPlayingNeighbours.value.next) },
                       onSkip = { seconds ->
                         exoPlayerSource.seekTo(exoPlayerSource.positionMs + seconds * 1000)
                         keepPlayerControls()
