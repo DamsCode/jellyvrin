@@ -1,109 +1,147 @@
 # JellyVRin
 
-A VR cinema app for Meta Quest that streams your [Jellyfin](https://jellyfin.org) media library in a virtual theater environment.
+A virtual cinema for Meta Quest that plays your [Jellyfin](https://jellyfin.org) library on a giant screen, in a
+modelled auditorium whose lights follow the film.
 
-JellyVRin is a fork of [JellyQuest](https://github.com/JoeCotellese/JellyQuest) by Joe Cotellese (MIT licence, see `LICENSE`).
+Sit in a multiplex, a neon-lit capsule above a night city, or a hall whose walls carry the film's poster: browse your
+server on the cinema screen, press Play, and the room dims, the screen's light spills onto the walls, and the walls and
+ceiling flash with the film's cuts and the weight of its bass.
 
-Built with the [Meta Spatial SDK](https://developers.meta.com/horizon/documentation/spatial-sdk/) and Kotlin.
+## About this project
+
+JellyVRin is a fork of [JellyQuest](https://github.com/JoeCotellese/JellyQuest) by Joe Cotellese (MIT licence). The first
+55 commits of this repository's history are his, and the history is kept. What came after goes far beyond the original: the
+rooms, the lights, the sound reactions, the subtitles and most of the player are new.
+
+**This project was imagined and directed by Dams, and written entirely with AI.** Every line of code and every
+3D room was produced by AI ([Claude](https://www.anthropic.com/claude), through Claude Code), step by step, under Dams's
+supervision: he decided what to build, tried each version on a Quest headset, and said what to change. Nothing here
+was written by hand. It is a one-person project made with a lot of headset testing, so expect rough edges.
+
+This project is not affiliated with Jellyfin, Meta or Anthropic. Jellyfin, Meta and Quest are their owners' trademarks.
 
 ## Features
 
-- **Jellyfin Integration** -- Connect to your Jellyfin server via Quick Connect (no typing in VR). The server's own Jellyfin web interface is shown on the cinema screen: point at it with a controller and pull the trigger to browse. Pressing Play hands the film to the native player.
-- **Theater Experiences** -- Choose from curated cinema presets: Screening Room, Multiplex, Premium Large Format, and IMAX. Each theater offers Front, Middle, and Back seat positions.
-- **Virtual Environment** -- The Multiplex is a fully modelled auditorium (stepped seating, velvet drapes, sconces, coved ceiling) with lighting baked into 4K textures. The other theaters are still plain dark rooms.
-- **Native Playback** -- Video plays through ExoPlayer on a compositor layer for full sharpness, with a bundled FFmpeg audio decoder for AC3, E-AC3, DTS and TrueHD tracks the headset cannot decode itself.
+### Your Jellyfin library
+- **The server's own web interface on the cinema screen.** Point at it with a controller and pull the trigger to browse.
+  Sign in once with [Quick Connect](https://jellyfin.org/docs/general/server/quick-connect/), so there is no typing in VR.
+  Pressing Play hands the film to the native player.
+- **Resume and reporting.** Playback position, pause and stop are reported to the server, so your progress follows you to
+  your other devices. A film interrupted by the app restarting picks up where it was.
+- **Series.** Previous and next episode buttons in the player (across seasons).
+
+### Playback
+- **Sharp video.** ExoPlayer draws straight to a compositor layer, so the picture is not resampled by the scene. 4K,
+  HEVC, AV1 and Dolby Vision play where the headset's decoders allow it.
+- **All the audio tracks.** A bundled FFmpeg decoder handles AC3, E-AC3, DTS and TrueHD, which the headset cannot decode.
+- **Subtitles.** Text subtitles (including styled ASS) and image subtitles (PGS) are drawn on a layer above the film.
+- **Curved screen** and an option to **enlarge a narrow picture** to the screen's width.
+- **Stalls.** A film that sits on "Loading" without failing asks the server again after 15 s.
+
+### The rooms
+| Room | What it is |
+|------|------------|
+| **Multiplex** | A modelled auditorium: stepped seating, curved screen wall, wall lights, a coved ceiling. |
+| **Night City Capsule** | A bedroom above a neon city, with flying traffic outside the window. |
+| **Panorama** | The Multiplex's screen and seats in a dark hall. Its side walls carry 14 windows that show the film's poster (the connected server's logo between films), and a curved screen wall with a backlit fin panel above the picture. |
+
+Each room has a lit version (menus, pauses) and a dark one (while a film plays), baked from a Blender script. Choose a seat
+in the settings, or step through the rows with the right thumbstick.
+
+### Lights that follow the film
+- **Halo.** The screen's colours spill onto the wall, the stage and the sides of the room.
+- **Wave.** The film's colour crosses the room from the screen to the back, on the walls and ceiling.
+- **Flashes.** The room flashes with the film's cuts and with the bass of its sound, harder on the side the sound comes
+  from (stereo, 5.1 and 7.1 are told apart). The lights read the sound as it is heard, not as it is queued.
+- **House lights** come back up when you pause, and the posters in the windows come up with them.
+- Everything can be tuned or switched off in the settings.
+
+### Sound
+- **Spatial audio** attached to the screen, and **room acoustics** (a reverb computed from the room's size).
 
 ## Controls
 
 | Button | Action |
 |--------|--------|
-| **X** (left controller) | Toggle settings panel (server, theater and seat, audio) |
-| **A** (right controller) | Play / Pause |
-| **B** (right controller) | During a film: show / hide the player controls. In the Jellyfin interface: go back one page |
-| **Right thumbstick** up / down | Move one row closer to / further from the screen |
-| **Trigger** | Click in the Jellyfin interface and panels |
+| **X** (left controller) | Settings: server, room and seat, lights, audio, screen |
+| **A** (right controller) | Play / pause |
+| **B** (right controller) | During a film: show / hide the player controls. In the Jellyfin interface: back one page |
+| **Right thumbstick** up / down | One row closer to / further from the screen |
+| **Trigger** | Click in the Jellyfin interface and the panels |
 
-## Screen Presets
-
-The app includes screen sizes from desktop monitors to IMAX:
-
-| Category | Sizes |
-|----------|-------|
-| Home displays | 32" Monitor, 55" TV, 65" TV, 75" TV, 100" Projector |
-| Theater screens | Small Theater (7m), Mid Theater (10m), Large Theater (14m), PLF/Dolby (18m), IMAX (22m) |
-
-Viewing distances range from 0.7m (desk) to 30m (balcony).
-
-## Architecture
-
-```
-JellyVRinActivity          -- VR activity, panel lifecycle, anchor positioning
-  |
-  +-- JellyfinClient        -- Jellyfin SDK wrapper, Quick Connect auth, library cache
-  +-- ExoPlayerSource       -- ExoPlayer streaming with CylinderLayer
-  +-- ControllerInputSystem -- Controller button input handling
-  |
-  +-- BrowsePanel           -- Jellyfin library browser (Compose)
-  +-- TheaterPickerPanel    -- Theater experience selector (Compose + UISet)
-  +-- MonitorPanel          -- Main video display panel (Compose)
-  +-- TheaterExperiences    -- Theater preset data model
-  +-- Theme                 -- Dracula color scheme for SpatialTheme
-```
+The player panel has −10 s and +30 s skips, a seek bar, audio and subtitle menus, and the previous and next episode
+buttons. Panels can be grabbed and moved.
 
 ## Requirements
 
-- Meta Quest 2, 3, 3S, or Pro
-- Android SDK 35 (compile) and a JDK between 17 and 22 (Gradle 8.9 does not run on newer ones)
-- A Jellyfin server on your local network with [Quick Connect](https://jellyfin.org/docs/general/server/quick-connect/) enabled
+- A Meta Quest. It is developed and tested on a **Quest 3**; other models are not tested.
+- A Jellyfin server you can reach from the headset, with Quick Connect enabled.
+- To build: Android SDK 35 and a JDK between 17 and 22 (Gradle 8.9 does not run on newer ones).
 
 ## Building
 
 ```bash
-# Clone the repository
 git clone <the URL of this repository>
 cd JellyVRin
 
-# Build debug APK
-./gradlew assembleDebug
-
-# Install to connected Quest device
+# Build and install on a Quest connected over USB (developer mode on)
 ./gradlew installDebug
+
+# Run the unit tests
+./gradlew testDebugUnitTest
 ```
 
-**Note:** The server is discovered on the local network at runtime. `DEFAULT_SERVER_URL` in `JellyfinClient.kt` is only the fallback when discovery finds nothing; set it for a server outside your LAN.
+Create `local.properties` with your Android SDK path (`sdk.dir=...`) if Android Studio has not.
 
-## Configuration
+The app looks for a server on the local network. `DEFAULT_SERVER_URL` in
+`app/src/main/java/com/quest/jellyvrin/streaming/JellyfinClient.kt` is the address it offers when it finds none: set it to
+yours.
 
-### Fallback server URL
+## The 3D rooms
 
-Edit `app/src/main/java/com/quest/jellyvrin/streaming/JellyfinClient.kt`:
-
-```kotlin
-const val DEFAULT_SERVER_URL = "http://YOUR_SERVER_IP:8096"
-```
-
-### Theater Presets
-
-Theater experiences are defined in `TheaterExperiences.kt`. Each preset specifies a screen size, stage height, and available seat positions.
-
-### Multiplex environment
-
-The Multiplex model is generated, baked and exported by one Blender script (Blender 5.x):
+The rooms are generated and baked by Blender scripts (Blender 5.x), then exported as GLB files into
+`app/src/main/assets/`. The app draws them unlit: the lighting is baked into texture atlases, and only a few materials
+(the glows, the walls' waves, the windows) are painted live by the app.
 
 ```bash
+# The Multiplex
 blender --background --factory-startup --python scripts/build_theater.py -- --bake --verify screen,left
+
+# The Panorama: the lit version, then the dark one that shows during a film
+blender --background --factory-startup --python scripts/build_panorama.py -- --variant lit
+blender --background --factory-startup --python scripts/build_panorama.py -- --variant movie
+
+# The Night City Capsule
+blender --background --factory-startup --python scripts/build_capsule.py
 ```
 
-Add `--preview screen,left,back` for quick live renders while tuning geometry or `LIGHT_LEVELS`. The baked atlases land in `assets/theater_v2/` and the GLB in `app/src/main/assets/`.
+Add `--verify OUT_DIR` to the Panorama script to render check images. A few dimensions in the scripts must agree with the
+app (`ScreenGlow.kt`, `LightWave.kt`, `PanelWall.kt`): each script says which ones.
 
-## Tech Stack
+## Layout of the code
 
-- **Meta Spatial SDK** -- VR rendering, panels, controller input, UISet components
-- **Jellyfin SDK** -- Media server API, Quick Connect authentication
-- **ExoPlayer (Media3)** -- Hardware-accelerated video playback
-- **Jetpack Compose** -- UI panels with Meta's SpatialTheme
-- **Kotlin Coroutines** -- Async networking and background pre-fetching
+```
+app/src/main/java/com/quest/jellyvrin/
+  JellyVRinActivity.kt        the VR activity: panels, rooms, playback, lights wiring
+  streaming/                  JellyfinClient, ExoPlayerSource, PlaybackReporter, BassMeter, StallRecovery
+  RoomLights.kt               paints a room's live lights (with TexturePainter, off the main thread)
+  ScreenGlow.kt, LightWave.kt the halo, the wave, the flashes
+  PanelWall.kt                the posters and logo in the Panorama's windows
+  TheaterExperiences.kt       the rooms' definitions
+  PlayerControlsPanel.kt, BrowsePanel.kt, TheaterPickerPanel.kt, SubtitlePanel.kt   the panels
+  audio/                      spatial audio and room acoustics
+scripts/                      the Blender scripts that build the rooms
+roadmap.md, LEARNINGS.md, issues/   notes on the project's history and design
+```
 
-## License
+## Tech stack
 
-[MIT](LICENSE)
+- [Meta Spatial SDK](https://developers.meta.com/horizon/documentation/spatial-sdk/): VR rendering, panels, controllers
+- [Jellyfin SDK](https://github.com/jellyfin/jellyfin-sdk-kotlin): the server's API and Quick Connect
+- [Media3 / ExoPlayer](https://developer.android.com/media/media3): playback, with its FFmpeg audio decoder extension
+- Jetpack Compose: the panels
+- Kotlin and coroutines; Blender (Python) for the rooms
+
+## Licence
+
+[MIT](LICENSE). The original work is Copyright (c) 2026 Joe Cotellese.
