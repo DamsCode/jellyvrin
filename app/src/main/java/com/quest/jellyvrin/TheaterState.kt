@@ -25,7 +25,7 @@ data class ScreenConfig(
 }
 
 /** Default theater preset and seat, used at startup before user selects. */
-private val DEFAULT_EXPERIENCE = THEATER_EXPERIENCES.first { it.name == "Multiplex" }
+private val DEFAULT_EXPERIENCE = THEATER_EXPERIENCES.first { it.name == "Panorama" }
 private val DEFAULT_SEAT = DEFAULT_EXPERIENCE.seats.first { it.label == "Middle" }
 
 val DEFAULT_SCREEN = ScreenConfig(
