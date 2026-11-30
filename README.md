@@ -144,4 +144,5 @@ roadmap.md, LEARNINGS.md, issues/   notes on the project's history and design
 
 ## Licence
 
-[MIT](LICENSE). The original work is Copyright (c) 2026 Joe Cotellese.
+[MIT](LICENSE). Copyright (c) 2026 Dams, and Copyright (c) 2026 Joe Cotellese for the original work this project
+is forked from.
