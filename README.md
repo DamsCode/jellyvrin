@@ -26,6 +26,8 @@ This project is not affiliated with Jellyfin, Meta or Anthropic. Jellyfin, Meta 
 the latest release). The file is signed with the project's own key; its certificate fingerprint (SHA-256) is
 `dd933a72ad82f60b6c839169062114acba598bf6c6ba6958336a92468ffc6c55`.
 
+It has only been tested on a Quest 3, not on the Quest 3S or the Quest 2 (see [Requirements](#requirements)).
+
 To install it, turn on developer mode on the Quest, connect it by USB and run:
 
 ```bash
@@ -91,7 +93,9 @@ buttons. Panels can be grabbed and moved.
 
 ## Requirements
 
-- A Meta Quest. It is developed and tested on a **Quest 3**; other models are not tested.
+- A Meta Quest 3. The app has **only been tested on the Quest 3**. It has not been tested on the **Quest 3S** or on the
+  **Quest 2**, so it may run badly or not at all there (the 3D rooms and the live lights are demanding), and I cannot
+  help with problems on those models.
 - A Jellyfin server you can reach from the headset, with Quick Connect enabled.
 - To build: Android SDK 35 and a JDK between 17 and 22 (Gradle 8.9 does not run on newer ones).
 
