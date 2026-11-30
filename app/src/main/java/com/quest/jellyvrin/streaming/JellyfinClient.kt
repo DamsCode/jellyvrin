@@ -89,7 +89,7 @@ class JellyfinClient(private val context: Context) {
         private const val KEY_USER_ID = "user_id"
 
         // Fallback only — used when local network discovery finds no server.
-        const val DEFAULT_SERVER_URL = "https://media.example.com"
+        const val DEFAULT_SERVER_URL = "http://jellyfin.local:8096"
 
         // Local server discovery (SDK UDP broadcast, port 7359) timeout.
         private const val DISCOVERY_TIMEOUT_MS = 3_000
