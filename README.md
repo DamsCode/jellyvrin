@@ -20,6 +20,23 @@ was written by hand. It is a one-person project made with a lot of headset testi
 
 This project is not affiliated with Jellyfin, Meta or Anthropic. Jellyfin, Meta and Quest are their owners' trademarks.
 
+## Download
+
+**[Download JellyVRin.apk](https://github.com/DamsCode/jellyvrin/releases/latest/download/JellyVRin.apk)** (about 215 MB,
+the latest release). The file is signed with the project's own key; its certificate fingerprint (SHA-256) is
+`dd933a72ad82f60b6c839169062114acba598bf6c6ba6958336a92468ffc6c55`.
+
+To install it, turn on developer mode on the Quest, connect it by USB and run:
+
+```bash
+adb install JellyVRin.apk
+```
+
+All releases are on the [Releases page](https://github.com/DamsCode/jellyvrin/releases). If you had installed a build
+signed with a different key (for instance one built from source with `installDebug`), uninstall it first with
+`adb uninstall com.quest.jellyvrin`: Android refuses to update an app signed with another key, and you will have to
+sign in to your server again.
+
 ## Features
 
 ### Your Jellyfin library

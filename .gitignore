@@ -24,3 +24,11 @@ assets/cinema_multiplex_boosted.glb
 # Tooling
 .serena/
 __pycache__/
+
+# Signing keys: never in the repository
+*.jks
+*.keystore
+keystore.properties
+
+# Built APKs go on GitHub Releases, not in the repository
+*.apk

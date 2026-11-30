@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.jetbrains.kotlin.android)
@@ -33,10 +35,30 @@ android {
     checkReleaseBuilds = false
   }
 
+  // The release key lives outside the repository (see "Releases" in the README). Without it, the release
+  // build is simply left unsigned.
+  val signingProps = Properties().apply {
+    listOf(
+      rootProject.file("keystore.properties"),
+      File(System.getProperty("user.home"), ".jellyvrin-signing/keystore.properties"),
+    ).firstOrNull { it.exists() }?.inputStream()?.use { load(it) }
+  }
+  signingConfigs {
+    if (signingProps.containsKey("storeFile")) {
+      create("release") {
+        storeFile = file(signingProps.getProperty("storeFile"))
+        storePassword = signingProps.getProperty("storePassword")
+        keyAlias = signingProps.getProperty("keyAlias")
+        keyPassword = signingProps.getProperty("keyPassword")
+      }
+    }
+  }
+
   buildTypes {
     release {
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      signingConfigs.findByName("release")?.let { signingConfig = it }
     }
   }
   buildFeatures {
