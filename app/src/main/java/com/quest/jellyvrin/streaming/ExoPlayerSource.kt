@@ -33,7 +33,6 @@ class ExoPlayerSource(context: Context) : StreamSource {
 
     companion object {
         private const val TAG = "VirtualMonitor"
-        private const val BUMPER_VOLUME = 0.1f
         private const val MAX_ERROR_RETRIES = 2
         private const val PROGRESS_BEFORE_RETRY_RESET_MS = 10_000L
         private const val STALL_REPORT_AFTER_S = 12L
@@ -65,14 +64,11 @@ class ExoPlayerSource(context: Context) : StreamSource {
             .setEnableDecoderFallback(true),
     ).build()
 
-    var isBumperPlaying: Boolean = false
-        private set
-
     /** Called when ExoPlayer transitions to STATE_READY. Used by the activity
      *  to wire spatial audio and room acoustics to the player's audio session. */
     var onPlayerReady: (() -> Unit)? = null
 
-    /** Called when real content (not a bumper) plays through to its end. */
+    /** Called when a film plays through to its end. */
     var onPlaybackEnded: (() -> Unit)? = null
 
     /** Called when real content fails and automatic recovery has been exhausted. */
@@ -139,7 +135,7 @@ class ExoPlayerSource(context: Context) : StreamSource {
                     }
                     Player.STATE_ENDED -> {
                         _connectionState.value = ConnectionState.DISCONNECTED
-                        if (!isBumperPlaying) onPlaybackEnded?.invoke()
+                        onPlaybackEnded?.invoke()
                     }
                     Player.STATE_IDLE -> {
                         _connectionState.value = ConnectionState.DISCONNECTED
@@ -193,7 +189,7 @@ class ExoPlayerSource(context: Context) : StreamSource {
                     }
                 }
                 // A track that merely exceeds the decoder's declared limits is still played
-                if (!isBumperPlaying && videoGroups.isNotEmpty() &&
+                if (videoGroups.isNotEmpty() &&
                     videoGroups.none { g -> (0 until g.length).any { g.isTrackSupported(it, true) } }) {
                     val f = videoGroups.first().getTrackFormat(0)
                     Log.w(TAG, "No decoder on this device for the video track")
@@ -224,7 +220,6 @@ class ExoPlayerSource(context: Context) : StreamSource {
             }
 
             override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
-                if (isBumperPlaying) return
                 val text = cueGroup.cues.mapNotNull { it.text?.toString()?.trim() }
                     .filter { it.isNotEmpty() }.joinToString("\n")
                 onSubtitle?.invoke(text, cueGroup.cues.firstNotNullOfOrNull { it.bitmap })
@@ -241,18 +236,18 @@ class ExoPlayerSource(context: Context) : StreamSource {
                 lastErrorPositionMs = positionMs
                 // Most mid-film errors are transient (decoder lost its surface, network
                 // blip). The player keeps its position, so preparing again resumes there.
-                if (!isBumperPlaying && player.currentMediaItem != null &&
+                if (player.currentMediaItem != null &&
                     errorRetries < MAX_ERROR_RETRIES) {
                     errorRetries++
                     Log.w(TAG, "Recovering playback (attempt $errorRetries/$MAX_ERROR_RETRIES)")
                     player.prepare()
                     return
                 }
-                if (!isBumperPlaying && problem == null) {
+                if (problem == null) {
                     problem = lastPlayerError
                 }
                 _connectionState.value = ConnectionState.ERROR
-                if (!isBumperPlaying) onPlaybackFailed?.invoke()
+                onPlaybackFailed?.invoke()
             }
         })
     }
@@ -315,23 +310,6 @@ class ExoPlayerSource(context: Context) : StreamSource {
         Log.i(TAG, "Stream audio: channels=${audioFormat?.channelCount} " +
             "sampleRate=${audioFormat?.sampleRate} codec=${audioFormat?.codecs} " +
             "bitrate=${audioFormat?.bitrate}")
-    }
-
-    /** Play bundled bumper videos in a loop at 50% volume until real content is selected. */
-    fun playBumpers(context: Context, bumperResIds: List<Int>) {
-        disconnect()
-        if (bumperResIds.isEmpty()) return
-        Log.i(TAG, "Playing ${bumperResIds.size} bumper(s) at 50% volume")
-        val items = bumperResIds.map { resId ->
-            val uri = Uri.parse("android.resource://${context.packageName}/$resId")
-            MediaItem.fromUri(uri)
-        }
-        player.setMediaItems(items)
-        player.repeatMode = Player.REPEAT_MODE_ALL
-        player.volume = BUMPER_VOLUME
-        player.prepare()
-        player.play()
-        isBumperPlaying = true
     }
 
     override fun connect(uri: String) {
@@ -398,7 +376,6 @@ class ExoPlayerSource(context: Context) : StreamSource {
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .build()
-        isBumperPlaying = false
         _connectionState.value = ConnectionState.DISCONNECTED
         _mediaInfo.value = null
     }
@@ -464,7 +441,7 @@ class ExoPlayerSource(context: Context) : StreamSource {
      * got, which is what tells a stuck decoder from a stream that never arrives.
      */
     private fun describeStall(): String? {
-        if (isBumperPlaying || bufferingSinceMs == 0L || player.playbackState != Player.STATE_BUFFERING) return null
+        if (bufferingSinceMs == 0L || player.playbackState != Player.STATE_BUFFERING) return null
         val stuckS = (android.os.SystemClock.elapsedRealtime() - bufferingSinceMs) / 1000
         if (stuckS < STALL_REPORT_AFTER_S) return null
         val f = player.videoFormat
@@ -478,7 +455,7 @@ class ExoPlayerSource(context: Context) : StreamSource {
 
     /** Every couple of seconds: has the film been waiting for its data long enough to ask for it again? */
     private fun checkStall() {
-        if (isBumperPlaying || player.playbackState != Player.STATE_BUFFERING || bufferingSinceMs == 0L) {
+        if (player.playbackState != Player.STATE_BUFFERING || bufferingSinceMs == 0L) {
             stallRetries = 0
             return
         }

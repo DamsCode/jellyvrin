@@ -292,7 +292,7 @@ class JellyVRinActivity : AppSystemActivity() {
       returnToMenu()
     }
 
-    // Signing in swaps the bumpers for the Jellyfin UI; signing out swaps them back.
+    // Signing in puts the Jellyfin UI on the screen; signing out brings the connection panel back.
     activityScope.launch {
       jellyfinClient.authState.drop(1).collect { state ->
         if (anchor == null) return@collect
@@ -306,7 +306,6 @@ class JellyVRinActivity : AppSystemActivity() {
             roomLights.clearPoster()
             destroyWebPanel()
             if (screenEntity == null) spawnScreen()
-            startBumpers()
             if (!browsePanelVisible.value) {
               browsePanelVisible.value = true
               spawnBrowsePanel()
@@ -540,9 +539,8 @@ class JellyVRinActivity : AppSystemActivity() {
       showWebUi()
       resumePendingFilm()
     } else {
-      // Not signed in yet: bumpers on screen, connection panel at hand.
+      // Not signed in yet: the connection panel is at hand.
       spawnScreen()
-      startBumpers()
       browsePanelVisible.value = true
       spawnBrowsePanel()
     }
@@ -903,13 +901,6 @@ class JellyVRinActivity : AppSystemActivity() {
   }
 
 
-  private fun startBumpers() {
-    exoPlayerSource.playBumpers(this, listOf(
-        R.raw.bumper_regal,
-        R.raw.bumper_chilly_dilly,
-        R.raw.bumper_snipe,
-    ))
-  }
 
   // --- Flying traffic outside the window ---
 
@@ -1543,7 +1534,7 @@ class JellyVRinActivity : AppSystemActivity() {
   }
 
   // Track the audio session ID that spatial audio was last wired for.
-  // Re-wires when session changes (new content, bumper→movie transition).
+  // Re-wires when session changes (new content).
   private var lastWiredAudioSessionId = 0
 
   /** Wire spatial audio and room acoustics to the current ExoPlayer audio session. */
