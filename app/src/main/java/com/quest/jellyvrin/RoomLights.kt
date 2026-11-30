@@ -364,9 +364,11 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
     private fun paintWave(room: Bound, roomWave: LightWave.Spec, timeSeconds: Float) {
         // The last picture of the wave is still being worked out: this one waits for the next turn, with fresher colours
         if (painter.isBusy(WAVE_KEY)) return
-        var wave = if (waveSpeed == 1f) roomWave else roomWave.copy(speedMps = roomWave.speedMps * waveSpeed)
         // With the wave off but the room reacting to sound, the walls and ceiling light up for the flashes only
         val flashOnly = waveGain <= 0f && flashGain > 0f
+        // Flashes alone cross the room at once; the speed chosen is for the wave
+        val speed = if (flashOnly) FLASH_SPEED_FACTOR else waveSpeed
+        var wave = if (speed == 1f) roomWave else roomWave.copy(speedMps = roomWave.speedMps * speed)
         var source = history
         var sourceLeft = historyLeft
         var sourceRight = historyRight
@@ -380,7 +382,7 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
             sourceLeft = flashHistoryLeft
             sourceRight = flashHistoryRight
             gain = flashGain
-            wave = wave.copy(steady = 1f, frontGain = 0f)
+            wave = wave.copy(steady = 1f, frontGain = 0f, maxLevel = 0f)
         } else {
             flashWallsBlack = false
         }
@@ -805,6 +807,8 @@ class RoomLights(private val sceneObjects: () -> SceneObjectSystem?) {
         const val WAVE_TAIL_SECONDS = 4f
         /** A flash fades within this long of reaching a part of the room. */
         const val FLASH_TAIL_SECONDS = 1f
+        /** How much faster than the room's own speed a flash alone crosses it: at once, as the lights always did. */
+        const val FLASH_SPEED_FACTOR = 10f
         const val CUT_PULSE = 1f
         const val BEAT_PULSE = 0.7f
         // At the top of a flash the wave carries this much more light

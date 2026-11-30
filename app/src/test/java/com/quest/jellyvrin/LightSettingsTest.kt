@@ -15,19 +15,23 @@ class LightSettingsTest {
     private val editor = mockk<SharedPreferences.Editor>(relaxed = true).apply {
         every { putBoolean(any(), any()) } answers { store[firstArg()] = secondArg<Boolean>(); this@apply }
         every { putInt(any(), any()) } answers { store[firstArg()] = secondArg<Int>(); this@apply }
+        every { putString(any(), any()) } answers { store[firstArg()] = secondArg<String>(); this@apply }
     }
 
     private val prefs = mockk<SharedPreferences>().apply {
         every { getBoolean(any(), any()) } answers { store[firstArg()] as? Boolean ?: secondArg() }
         every { getInt(any(), any()) } answers { store[firstArg()] as? Int ?: secondArg() }
+        every { getString(any(), any()) } answers { store[firstArg()] as? String ?: secondArg() }
         every { edit() } returns editor
     }
 
     @Test
-    fun `everything is on and normal by default`() {
+    fun `the wave is off by default, the rest is on, and the colours are at their strongest`() {
         val options = LightSettings(prefs).options
-        assertTrue(options.halo && options.wave && options.reactToSound && options.pauseLights)
-        assertEquals(LightIntensity.NORMAL, options.intensity)
+        assertTrue(options.halo && options.reactToSound && options.pauseLights)
+        assertFalse(options.wave)
+        assertEquals(LightIntensity.STRONG, options.intensity)
+        assertEquals(ColourRefresh.R30, options.colourRefresh)
     }
 
     @Test
@@ -44,30 +48,29 @@ class LightSettingsTest {
     }
 
     @Test
-    fun `the wave speed is x10 by default, is remembered, and an unknown one falls back to it`() {
-        assertEquals(WaveSpeed.X10, LightSettings(prefs).options.waveSpeed)
-        assertEquals(10f, WaveSpeed.X10.factor, 0f)
-        assertEquals(20f, WaveSpeed.X20.factor, 0f)
+    fun `the wave speed is medium by default, is remembered, and an unknown one falls back to it`() {
+        assertEquals(WaveSpeed.MEDIUM, LightSettings(prefs).options.waveSpeed)
         val settings = LightSettings(prefs)
-        settings.options = LightOptions(waveSpeed = WaveSpeed.X20)
-        assertEquals(WaveSpeed.X20, LightSettings(prefs).options.waveSpeed)
-        // a choice saved when the list was longer (x1, x2, x4...) may be out of range now
-        store[LightSettings.KEY_WAVE_SPEED] = 99
-        assertEquals(WaveSpeed.X10, LightSettings(prefs).options.waveSpeed)
-        // slowest to fastest
+        settings.options = LightOptions(waveSpeed = WaveSpeed.SLOW)
+        assertEquals(WaveSpeed.SLOW, LightSettings(prefs).options.waveSpeed)
+        // a name that is not in the list (a speed that has been removed) gives the default
+        store[LightSettings.KEY_WAVE_SPEED] = "X20"
+        assertEquals(WaveSpeed.MEDIUM, LightSettings(prefs).options.waveSpeed)
+        // slowest to fastest; only the last one is too fast to see the colour travel
         assertTrue(WaveSpeed.values().map { it.factor }.zipWithNext().all { (a, b) -> a < b })
+        assertTrue(WaveSpeed.MEDIUM.factor < 1f)
     }
 
     @Test
-    fun `the colours are read sixteen times a second by default, and the choice is remembered`() {
-        assertEquals(ColourRefresh.R16, LightSettings(prefs).options.colourRefresh)
+    fun `the colours are read thirty times a second by default, and the choice is remembered`() {
+        assertEquals(ColourRefresh.R30, LightSettings(prefs).options.colourRefresh)
         assertEquals(125L, ColourRefresh.R8.intervalMs)
         assertEquals(62L, ColourRefresh.R16.intervalMs)
         assertEquals(33L, ColourRefresh.R30.intervalMs)
-        LightSettings(prefs).options = LightOptions(colourRefresh = ColourRefresh.R30)
-        assertEquals(ColourRefresh.R30, LightSettings(prefs).options.colourRefresh)
+        LightSettings(prefs).options = LightOptions(colourRefresh = ColourRefresh.R8)
+        assertEquals(ColourRefresh.R8, LightSettings(prefs).options.colourRefresh)
         store[LightSettings.KEY_REFRESH] = 77
-        assertEquals(ColourRefresh.R16, LightSettings(prefs).options.colourRefresh)
+        assertEquals(ColourRefresh.R30, LightSettings(prefs).options.colourRefresh)
     }
 
     @Test
@@ -82,9 +85,9 @@ class LightSettingsTest {
     }
 
     @Test
-    fun `an unknown intensity falls back to normal`() {
+    fun `an unknown intensity falls back to the default one`() {
         store[LightSettings.KEY_INTENSITY] = 42
-        assertEquals(LightIntensity.NORMAL, LightSettings(prefs).options.intensity)
+        assertEquals(LightOptions().intensity, LightSettings(prefs).options.intensity)
     }
 
     @Test
@@ -104,11 +107,13 @@ class MenuBrightnessTest {
     private val editor = io.mockk.mockk<android.content.SharedPreferences.Editor>(relaxed = true).apply {
         io.mockk.every { putBoolean(any(), any()) } answers { store[firstArg()] = secondArg<Boolean>(); this@apply }
         io.mockk.every { putInt(any(), any()) } answers { store[firstArg()] = secondArg<Int>(); this@apply }
+        io.mockk.every { putString(any(), any()) } answers { store[firstArg()] = secondArg<String>(); this@apply }
     }
 
     private val prefs = io.mockk.mockk<android.content.SharedPreferences>().apply {
         io.mockk.every { getBoolean(any(), any()) } answers { store[firstArg()] as? Boolean ?: secondArg() }
         io.mockk.every { getInt(any(), any()) } answers { store[firstArg()] as? Int ?: secondArg() }
+        io.mockk.every { getString(any(), any()) } answers { store[firstArg()] as? String ?: secondArg() }
         io.mockk.every { edit() } returns editor
     }
 

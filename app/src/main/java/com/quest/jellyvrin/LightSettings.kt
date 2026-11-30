@@ -14,12 +14,14 @@ enum class LightIntensity(val label: String, val scale: Float) {
 
 /**
  * How fast the film's colour travels from the screen to the back of the room, along the walls and the ceiling,
- * as a multiple of the room's own speed (24 to 30 metres a second). The higher it is, the more the whole room changes
- * colour together with the picture. Only the fast choices are offered while they are being compared.
+ * as a multiple of the room's own speed (24 to 30 metres a second). Slow enough, a change of colour is seen to cross the
+ * room as a band of light; at [INSTANT] the whole room changes together with the picture and nothing seems to travel.
  */
 enum class WaveSpeed(val label: String, val factor: Float) {
-    X10("×10", 10f),
-    X20("×20", 20f),
+    SLOW("Slow", 0.25f),
+    MEDIUM("Medium", 0.5f),
+    FAST("Fast", 1f),
+    INSTANT("Instant", 10f),
 }
 
 /**
@@ -47,15 +49,15 @@ data class LightOptions(
     /** The glow around the screen, its reflection on the stage, and the strips that follow the film. */
     val halo: Boolean = true,
     /** The colour wave that crosses the room. */
-    val wave: Boolean = true,
+    val wave: Boolean = false,
     /** The wave also flashes on a cut of the picture and on the beat of the bass. */
     val reactToSound: Boolean = true,
     /** The house lights come back up while the film is paused. */
     val pauseLights: Boolean = true,
-    val intensity: LightIntensity = LightIntensity.NORMAL,
+    val intensity: LightIntensity = LightIntensity.STRONG,
     val menuBrightness: MenuBrightness = MenuBrightness.SOFT,
-    val waveSpeed: WaveSpeed = WaveSpeed.X10,
-    val colourRefresh: ColourRefresh = ColourRefresh.R16,
+    val waveSpeed: WaveSpeed = WaveSpeed.MEDIUM,
+    val colourRefresh: ColourRefresh = ColourRefresh.R30,
 ) {
     /** What multiplies the halo: nothing when it is off. */
     val haloGain: Float get() = if (halo) intensity.scale else 0f
@@ -80,7 +82,8 @@ class LightSettings(private val prefs: SharedPreferences) {
         const val KEY_PAUSE = "pause_lights"
         const val KEY_INTENSITY = "intensity"
         const val KEY_MENU = "menu_brightness"
-        const val KEY_WAVE_SPEED = "wave_speed"
+        // By name: the list of speeds has changed, and a number saved for the old list would mean another speed now
+        const val KEY_WAVE_SPEED = "wave_speed_name"
         const val KEY_REFRESH = "colour_refresh"
     }
 
@@ -96,8 +99,8 @@ class LightSettings(private val prefs: SharedPreferences) {
                 intensity = LightIntensity.values().getOrElse(intensity) { defaults.intensity },
                 menuBrightness = MenuBrightness.values()
                     .getOrElse(prefs.getInt(KEY_MENU, defaults.menuBrightness.ordinal)) { defaults.menuBrightness },
-                waveSpeed = WaveSpeed.values()
-                    .getOrElse(prefs.getInt(KEY_WAVE_SPEED, defaults.waveSpeed.ordinal)) { defaults.waveSpeed },
+                waveSpeed = WaveSpeed.values().firstOrNull { it.name == prefs.getString(KEY_WAVE_SPEED, null) }
+                    ?: defaults.waveSpeed,
                 colourRefresh = ColourRefresh.values()
                     .getOrElse(prefs.getInt(KEY_REFRESH, defaults.colourRefresh.ordinal)) { defaults.colourRefresh },
             )
@@ -110,7 +113,7 @@ class LightSettings(private val prefs: SharedPreferences) {
                 .putBoolean(KEY_PAUSE, value.pauseLights)
                 .putInt(KEY_INTENSITY, value.intensity.ordinal)
                 .putInt(KEY_MENU, value.menuBrightness.ordinal)
-                .putInt(KEY_WAVE_SPEED, value.waveSpeed.ordinal)
+                .putString(KEY_WAVE_SPEED, value.waveSpeed.name)
                 .putInt(KEY_REFRESH, value.colourRefresh.ordinal)
                 .apply()
         }

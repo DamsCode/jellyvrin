@@ -175,4 +175,53 @@ class LightWaveTest {
             }
         }
     }
+
+    // --- the Panorama's wave: a travelling band, kept light enough to leave the walls in sight ---
+
+    private val panorama = LightWave.PANORAMA
+
+    @Test
+    fun `the Panorama's wave never hides the wall, even at full strength on a white picture`() {
+        val h = ColourHistory()
+        var t = 0f
+        // a picture that flashes between white and black all the time: the most the wave can be asked for
+        while (t <= 10f) {
+            h.add(t, if ((t * 4).toInt() % 2 == 0) floatArrayOf(1f, 1f, 1f) else floatArrayOf(0f, 0f, 0f))
+            t += 0.02f
+        }
+        val limit = (panorama.maxLevel * 255).toInt() + 3
+        for (gain in listOf(1f, 1.4f, 3f)) {
+            val pixels = LightWave.wallPixels(h, 10f, panorama, gain)
+            assertTrue("gain $gain: ${pixels.maxOf { red(it) }}", pixels.all { red(it) <= limit })
+        }
+    }
+
+    @Test
+    fun `on a calm picture the Panorama's wave is only a faint tint`() {
+        val h = ColourHistory()
+        h.add(0f, floatArrayOf(1f, 1f, 1f))
+        h.add(30f, floatArrayOf(1f, 1f, 1f))
+        val pixels = LightWave.wallPixels(h, 20f, panorama, 1.4f)
+        val brightest = pixels.maxOf { red(it) }
+        assertTrue("brightest $brightest", brightest < 60)
+        assertTrue(brightest > 0)
+    }
+
+    @Test
+    fun `a change of colour in the Panorama is a band much brighter than the calm behind it`() {
+        val h = ColourHistory()
+        var t = 0f
+        while (t <= 12f) {
+            val f = ((t - 10f) / 0.4f).coerceIn(0f, 1f)
+            h.add(t, floatArrayOf(1f - f, 0f, f))
+            t += 0.02f
+        }
+        // a slower room (12 m/s): two seconds after the change it left the screen, the band is 14 to 24 m out
+        val slow = panorama.copy(speedMps = 12f)
+        val pixels = LightWave.wallPixels(h, 12f, slow, 1f)
+        fun blueAt(y: Float): Int = blue(pixels[((y - slow.y0) / (slow.y1 - slow.y0) * slow.columns).toInt()])
+        val band = blueAt(18f)
+        val calm = blueAt(5f)
+        assertTrue("band $band vs calm $calm", band > calm * 3)
+    }
 }

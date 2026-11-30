@@ -91,6 +91,11 @@ object LightWave {
         val frontGain: Float = 0f,
         /** Seconds over which a change of colour is measured. */
         val frontWindowS: Float = 0.2f,
+        /**
+         * The brightest the wave may get on a wall (0 to 1; 0 for no limit). Light is added to the wall, so a strong wave
+         * would hide it: past this level it is pressed down gently, with its colour kept.
+         */
+        val maxLevel: Float = 0f,
         val columns: Int = 512,
         val wallRows: Int = 64,
         val ceilingRows: Int = 64,
@@ -103,12 +108,13 @@ object LightWave {
     )
 
     /**
-     * scripts/build_panorama.py: here the wave is a wash that never lets up, not a travelling front: the
-     * walls and the ceiling take the screen's colour, strongest near it, and a little later the further back.
+     * scripts/build_panorama.py: a change of the picture's colour leaves the screen as a band of light that crosses the
+     * walls and the ceiling to the back, dimmer as it goes. Between changes only a faint tint is left, and the light is
+     * kept below [Spec.maxLevel] so that the walls stay in sight.
      */
     val PANORAMA = Spec(
-        y0 = 3.83f, y1 = 30.0f, speedMps = 30f, reachM = 20f, strength = 0.55f, fadeInM = 0f,
-        softness = 0.1f, steady = 1.0f, frontGain = 0.6f, frontWindowS = 0.3f,
+        y0 = 3.83f, y1 = 30.0f, speedMps = 30f, reachM = 30f, strength = 0.5f, fadeInM = 0f,
+        softness = 0.1f, steady = 0.2f, frontGain = 2.2f, frontWindowS = 0.45f, maxLevel = 0.45f,
     )
 
     /** The colour on the panel at [y] metres from the screen, at [now]. */
@@ -132,6 +138,14 @@ object LightWave {
         }
         k *= intensity
         for (c in 0..2) out[c] *= k
+        if (spec.maxLevel > 0f) {
+            val top = maxOf(out[0], out[1], out[2])
+            if (top > 0f) {
+                // Pressed down gently: about as it was when weak, and never above maxLevel
+                val pressed = spec.maxLevel * (1f - exp(-top / spec.maxLevel))
+                for (c in 0..2) out[c] *= pressed / top
+            }
+        }
         if (spec.softness > 0f) {
             val luma = 0.2126f * out[0] + 0.7152f * out[1] + 0.0722f * out[2]
             for (c in 0..2) out[c] = out[c] + (luma - out[c]) * spec.softness
