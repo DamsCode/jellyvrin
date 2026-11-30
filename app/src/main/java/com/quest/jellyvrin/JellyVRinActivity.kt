@@ -173,6 +173,10 @@ class JellyVRinActivity : AppSystemActivity() {
   private var armrestEntities: List<Entity> = emptyList()
   private var environmentModelEntity: Entity? = null
 
+  // While a Quick Connect code is showing the viewer sees the room around them (front cameras) instead of the cinema, so
+  // that the code can be typed on a phone without taking the headset off
+  private var passthroughActive = false
+
   // A new room is shown only once it has loaded and its lights are painted; until then the room being left stays on show
   private var revealPending = false
   private var revealStartedMs = 0L
@@ -296,6 +300,8 @@ class JellyVRinActivity : AppSystemActivity() {
     activityScope.launch {
       jellyfinClient.authState.drop(1).collect { state ->
         if (anchor == null) return@collect
+        // The cinema gives way to the real room while a code waits to be entered on a phone
+        setPassthrough(state == AuthState.QUICK_CONNECT_PENDING)
         when (state) {
           AuthState.AUTHENTICATED -> {
             exoPlayerSource.disconnect()
@@ -315,6 +321,9 @@ class JellyVRinActivity : AppSystemActivity() {
         }
       }
     }
+
+    // The headset went to sleep while a code was waiting and the app started afresh: carry on with that code
+    jellyfinClient.resumePendingQuickConnect()
   }
 
   override fun onPause() {
@@ -543,6 +552,11 @@ class JellyVRinActivity : AppSystemActivity() {
       spawnScreen()
       browsePanelVisible.value = true
       spawnBrowsePanel()
+    }
+    // A code that was waiting when the app was started afresh (the headset slept) shows in the real room again
+    if (jellyfinClient.authState.value == AuthState.QUICK_CONNECT_PENDING) {
+      setPassthrough(true)
+      applyPassthroughVisibility()
     }
   }
 
@@ -1076,6 +1090,31 @@ class JellyVRinActivity : AppSystemActivity() {
   }
 
 
+  /** Show the real room (front cameras) in place of the cinema, or the cinema again. */
+  private fun setPassthrough(on: Boolean) {
+    if (passthroughActive == on) return
+    passthroughActive = on
+    scene.enablePassthrough(on)
+    applyPassthroughVisibility()
+    Log.i(TAG, "Passthrough ${if (on) "on" else "off"}")
+  }
+
+  /** Hide everything of the cinema while the front cameras are on, and bring it back after. */
+  private fun applyPassthroughVisibility() {
+    val show = !passthroughActive
+    skyboxEntity?.setComponent(Visible(show))
+    floorEntity?.setComponent(Visible(show))
+    wallEntities.forEach { it.setComponent(Visible(show)) }
+    armrestEntities.forEach { it.setComponent(Visible(show)) }
+    trafficEntities.forEach { parts -> parts.forEach { it.setComponent(Visible(show)) } }
+    screenEntity?.setComponent(Visible(show))
+    // The models of a room that is still loading are shown by prepareReveal, once it has finished
+    if (!revealPending) {
+      environmentModelEntity?.setComponent(Visible(show && (movieModelEntity == null || houseLightsOn)))
+      movieModelEntity?.setComponent(Visible(show && !houseLightsOn))
+    }
+  }
+
   /** Destroy the models of the room that was left: the new one is ready to be shown, or does not need them. */
   private fun finishRetiring() {
     retiringModels.forEach {
@@ -1096,8 +1135,8 @@ class JellyVRinActivity : AppSystemActivity() {
     val waited = android.os.SystemClock.elapsedRealtime() - revealStartedMs
     if (!(dark && lit) && waited < REVEAL_TIMEOUT_MS) return
     finishRetiring()
-    environmentModelEntity?.setComponent(Visible(movieModelEntity == null || houseLightsOn))
-    movieModelEntity?.setComponent(Visible(!houseLightsOn))
+    environmentModelEntity?.setComponent(Visible(!passthroughActive && (movieModelEntity == null || houseLightsOn)))
+    movieModelEntity?.setComponent(Visible(!passthroughActive && !houseLightsOn))
     revealPending = false
     Log.i(TAG, "Room shown ${waited} ms after it was asked for" + if (dark && lit) "" else " (not all of it was ready)")
   }
@@ -1108,8 +1147,8 @@ class JellyVRinActivity : AppSystemActivity() {
     roomLights.houseLightsUp = on
     // Which version shows is settled when the room is shown
     if (revealPending) return
-    environmentModelEntity?.setComponent(Visible(on))
-    movie.setComponent(Visible(!on))
+    environmentModelEntity?.setComponent(Visible(on && !passthroughActive))
+    movie.setComponent(Visible(!on && !passthroughActive))
   }
 
   // --- Seat changes within the current theater ---
@@ -1384,6 +1423,7 @@ class JellyVRinActivity : AppSystemActivity() {
       )
     }
     refreshWindowPictures()
+    if (passthroughActive) applyPassthroughVisibility()
   }
 
   private fun spawnProceduralEnvironment(a: Anchor, envPos: Vector3, screen: ScreenConfig, room: RoomGeometry) {

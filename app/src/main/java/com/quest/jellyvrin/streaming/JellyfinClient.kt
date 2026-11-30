@@ -5,8 +5,13 @@ import android.content.SharedPreferences
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.StateFlow
@@ -95,6 +100,15 @@ class JellyfinClient(private val context: Context) {
         private const val DISCOVERY_TIMEOUT_MS = 3_000
 
         private const val QUICK_CONNECT_POLL_MS = 5_000L
+
+        // The server forgets a Quick Connect code after a while; asking about it longer is pointless
+        private const val QUICK_CONNECT_LIFETIME_MS = 9 * 60_000L
+        // Polls in a row that may fail (the network blinking, the headset waking up) before giving up
+        private const val MAX_POLL_FAILURES = 24
+        private const val KEY_QC_URL = "quick_connect_url"
+        private const val KEY_QC_SECRET = "quick_connect_secret"
+        private const val KEY_QC_CODE = "quick_connect_code"
+        private const val KEY_QC_AT = "quick_connect_started_at"
         private const val KEY_CACHED_LIBRARIES = "cached_libraries"
         private const val KEY_CACHED_ITEMS = "cached_items"
     }
@@ -103,6 +117,9 @@ class JellyfinClient(private val context: Context) {
         clientInfo = ClientInfo("JellyVRin", "1.0")
         this.context = this@JellyfinClient.context
     }
+
+    private val clientScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Volatile private var quickConnectJob: Job? = null
 
     @Volatile private var api: ApiClient? = null
     @Volatile private var userId: UUID? = null
@@ -196,73 +213,159 @@ class JellyfinClient(private val context: Context) {
         _errorMessage.value = null
         _quickConnectCode.value = null
 
-        // Resolve the server: explicit arg > already-discovered > discover now > fallback.
-        val url = serverUrl ?: _serverUrl.value ?: discoverServerUrl() ?: DEFAULT_SERVER_URL
-        _serverUrl.value = url
+        // The wait for the code to be entered belongs to the client, not to whoever asked: the panel that shows the code
+        // can be closed, and the wait must go on (see [resumePendingQuickConnect] for when the app itself is stopped).
+        quickConnectJob?.cancel()
+        val job = clientScope.launch {
+            // Resolve the server: explicit arg > already-discovered > discover now > fallback.
+            val url = serverUrl ?: _serverUrl.value ?: discoverServerUrl() ?: DEFAULT_SERVER_URL
+            _serverUrl.value = url
+            try {
+                val client = jellyfin.createApi(baseUrl = url)
 
-        try {
-            val client = jellyfin.createApi(baseUrl = url)
+                // Check if Quick Connect is enabled
+                val enabledResponse = withContext(Dispatchers.IO) {
+                    client.quickConnectApi.getQuickConnectEnabled()
+                }
+                if (!enabledResponse.content) {
+                    _errorMessage.value = "Quick Connect is not enabled on this server"
+                    _authState.value = AuthState.ERROR
+                    return@launch
+                }
 
-            // Check if Quick Connect is enabled
-            val enabledResponse = withContext(Dispatchers.IO) {
-                client.quickConnectApi.getQuickConnectEnabled()
-            }
-            if (!enabledResponse.content) {
-                _errorMessage.value = "Quick Connect is not enabled on this server"
-                _authState.value = AuthState.ERROR
-                return
-            }
-
-            // Initiate Quick Connect session
-            var qcResult = withContext(Dispatchers.IO) {
-                client.quickConnectApi.initiateQuickConnect()
-            }.content
-            _quickConnectCode.value = qcResult.code
-            Log.i(TAG, "Quick Connect code: ${qcResult.code}")
-
-            // Poll until authorized
-            while (!qcResult.authenticated) {
-                delay(QUICK_CONNECT_POLL_MS)
-                qcResult = withContext(Dispatchers.IO) {
-                    client.quickConnectApi.getQuickConnectState(
-                        secret = qcResult.secret,
-                    )
+                // Initiate Quick Connect session
+                val qcResult = withContext(Dispatchers.IO) {
+                    client.quickConnectApi.initiateQuickConnect()
                 }.content
+                _quickConnectCode.value = qcResult.code
+                Log.i(TAG, "Quick Connect code: ${qcResult.code}")
+                // Written down so that the wait survives the app being stopped (the headset going to sleep)
+                prefs.edit()
+                    .putString(KEY_QC_URL, url)
+                    .putString(KEY_QC_SECRET, qcResult.secret)
+                    .putString(KEY_QC_CODE, qcResult.code)
+                    .putLong(KEY_QC_AT, System.currentTimeMillis())
+                    .apply()
+
+                completeQuickConnect(client, url, qcResult, System.currentTimeMillis())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failQuickConnect(e)
             }
-
-            // Exchange secret for access token
-            val authResult = withContext(Dispatchers.IO) {
-                client.userApi.authenticateWithQuickConnect(
-                    data = QuickConnectDto(secret = qcResult.secret),
-                )
-            }.content
-
-            client.update(accessToken = authResult.accessToken)
-            api = client
-            baseUrl = url
-            accessToken = authResult.accessToken
-            userId = authResult.user?.id
-            _quickConnectCode.value = null
-
-            // Persist for next launch
-            prefs.edit()
-                .putString(KEY_BASE_URL, url)
-                .putString(KEY_ACCESS_TOKEN, authResult.accessToken)
-                .putString(KEY_USER_ID, authResult.user?.id.toString())
-                .apply()
-
-            _authState.value = AuthState.AUTHENTICATED
-            Log.i(TAG, "Quick Connect authenticated: ${authResult.user?.name} @ $url")
-            prefetchLibraryContent()
-        } catch (e: Exception) {
-            Log.e(TAG, "Quick Connect failed", e)
-            _errorMessage.value = "${e.javaClass.simpleName}: ${e.message}"
-            _authState.value = AuthState.ERROR
         }
+        quickConnectJob = job
+        job.join()
+    }
+
+    /**
+     * The headset went to sleep while a Quick Connect code was showing and the app was started afresh: pick the wait up
+     * again with the code it had (still valid for a few minutes on the server), so that a code entered on the phone in the
+     * meantime signs in. Returns false when there was nothing to pick up.
+     */
+    fun resumePendingQuickConnect(): Boolean {
+        val url = prefs.getString(KEY_QC_URL, null)
+        val secret = prefs.getString(KEY_QC_SECRET, null)
+        val code = prefs.getString(KEY_QC_CODE, null)
+        val startedAt = prefs.getLong(KEY_QC_AT, 0L)
+        if (url == null || secret == null || code == null) return false
+        if (_authState.value != AuthState.DISCONNECTED || System.currentTimeMillis() - startedAt > QUICK_CONNECT_LIFETIME_MS) {
+            if (_authState.value == AuthState.DISCONNECTED) clearPendingQuickConnect()
+            return false
+        }
+        Log.i(TAG, "Picking up the Quick Connect that was waiting (code $code)")
+        _errorMessage.value = null
+        _serverUrl.value = url
+        _quickConnectCode.value = code
+        _authState.value = AuthState.QUICK_CONNECT_PENDING
+        quickConnectJob?.cancel()
+        quickConnectJob = clientScope.launch {
+            try {
+                val client = jellyfin.createApi(baseUrl = url)
+                val state = withContext(Dispatchers.IO) {
+                    client.quickConnectApi.getQuickConnectState(secret = secret)
+                }.content
+                completeQuickConnect(client, url, state, startedAt)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failQuickConnect(e)
+            }
+        }
+        return true
+    }
+
+    /** Wait until the code has been entered on another device, then trade the secret for a session. */
+    private suspend fun completeQuickConnect(
+        client: ApiClient,
+        url: String,
+        first: org.jellyfin.sdk.model.api.QuickConnectResult,
+        startedAt: Long,
+    ) {
+        var qcResult = first
+        var failures = 0
+        while (!qcResult.authenticated) {
+            delay(QUICK_CONNECT_POLL_MS)
+            if (System.currentTimeMillis() - startedAt > QUICK_CONNECT_LIFETIME_MS) {
+                throw IllegalStateException("The Quick Connect code has expired: press Connect again")
+            }
+            try {
+                qcResult = withContext(Dispatchers.IO) {
+                    client.quickConnectApi.getQuickConnectState(secret = qcResult.secret)
+                }.content
+                failures = 0
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A network that blinks must not lose the code: give up only if it keeps failing
+                if (++failures > MAX_POLL_FAILURES) throw e
+                Log.w(TAG, "Quick Connect poll failed ($failures), trying again", e)
+            }
+        }
+
+        // Exchange secret for access token
+        val authResult = withContext(Dispatchers.IO) {
+            client.userApi.authenticateWithQuickConnect(
+                data = QuickConnectDto(secret = qcResult.secret),
+            )
+        }.content
+
+        client.update(accessToken = authResult.accessToken)
+        api = client
+        baseUrl = url
+        accessToken = authResult.accessToken
+        userId = authResult.user?.id
+        _quickConnectCode.value = null
+
+        // Persist for next launch
+        prefs.edit()
+            .putString(KEY_BASE_URL, url)
+            .putString(KEY_ACCESS_TOKEN, authResult.accessToken)
+            .putString(KEY_USER_ID, authResult.user?.id.toString())
+            .remove(KEY_QC_URL).remove(KEY_QC_SECRET).remove(KEY_QC_CODE).remove(KEY_QC_AT)
+            .apply()
+
+        _authState.value = AuthState.AUTHENTICATED
+        Log.i(TAG, "Quick Connect authenticated: ${authResult.user?.name} @ $url")
+        prefetchLibraryContent()
+    }
+
+    private fun failQuickConnect(e: Exception) {
+        Log.e(TAG, "Quick Connect failed", e)
+        clearPendingQuickConnect()
+        _quickConnectCode.value = null
+        _errorMessage.value = "${e.javaClass.simpleName}: ${e.message}"
+        _authState.value = AuthState.ERROR
+    }
+
+    private fun clearPendingQuickConnect() {
+        prefs.edit().remove(KEY_QC_URL).remove(KEY_QC_SECRET).remove(KEY_QC_CODE).remove(KEY_QC_AT).apply()
     }
 
     /** Disconnect and clear saved credentials. */
     fun disconnect() {
+        quickConnectJob?.cancel()
+        quickConnectJob = null
         api = null
         userId = null
         baseUrl = null
