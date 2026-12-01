@@ -114,7 +114,7 @@ class JellyfinClient(private val context: Context) {
     }
 
     private val jellyfin: Jellyfin = createJellyfin {
-        clientInfo = ClientInfo("JellyVRin", "1.0")
+        clientInfo = ClientInfo("JellyVRin", com.quest.jellyvrin.BuildConfig.VERSION_NAME)
         this.context = this@JellyfinClient.context
     }
 
